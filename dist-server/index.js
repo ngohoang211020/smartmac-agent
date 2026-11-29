@@ -13,7 +13,7 @@ import { getNetworkOverview, scanWifiNetworks, toggleWifiPower, runPingDiagnosti
 import { loadConfig, saveConfig, resetGmailSession, getGmailOAuthUrl, handleGmailOAuthCallback, fetchGmailMessages, fetchUnreadGmail3Days, sendGmailMessage, openExternalWebApp, } from './services/social.js';
 import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, } from './services/vps.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
-import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
+import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
 import { attachTerminalSession } from './services/terminal.js';
 import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, revokeAllSessions, recordAuditEvent, getAuditLogs, clearAuditLogs, isWsAuthorized, } from './security.js';
@@ -602,6 +602,33 @@ app.post('/api/cluster/nodes/:id/docker/action', async (req, res) => {
         ? await runLocalDockerAction(String(containerId || ''), action)
         : await runRemoteNodeDockerAction(req.params.id, String(containerId || ''), action);
     res.json(result);
+});
+app.post('/api/cluster/nodes/:id/docker/logs', async (req, res) => {
+    const { containerId, tail, since, timestamps } = req.body || {};
+    if (req.params.id === 'local') {
+        const result = await getLocalDockerLogs(String(containerId || ''), { tail, since, timestamps });
+        return res.json(result);
+    }
+    const fallback = await runRemoteNodeDockerAction(req.params.id, String(containerId || ''), 'logs');
+    const lines = fallback.output ? fallback.output.split('\n') : [];
+    res.json({ ok: fallback.ok, lines, raw: fallback.output });
+});
+app.post('/api/cluster/nodes/:id/docker/images/remove', async (req, res) => {
+    const { imageIds, force } = req.body || {};
+    recordAuditEvent('docker', 'remove_images', req.params.id, 'ok', `${(imageIds || []).length} image(s)`);
+    if (req.params.id === 'local') {
+        const result = await removeLocalDockerImages(Array.isArray(imageIds) ? imageIds : [], Boolean(force));
+        return res.json(result);
+    }
+    res.status(400).json({ ok: false, output: 'Batch image removal is supported on local host node.' });
+});
+app.post('/api/cluster/nodes/:id/docker/images/prune', async (req, res) => {
+    recordAuditEvent('docker', 'prune_unused_images', req.params.id, 'ok');
+    if (req.params.id === 'local') {
+        const result = await pruneUnusedLocalDockerImages();
+        return res.json(result);
+    }
+    res.status(400).json({ ok: false, output: 'Image prune is supported on local host node.' });
 });
 app.post('/api/cluster/broadcast', async (req, res) => {
     const { nodeIds, command } = req.body;

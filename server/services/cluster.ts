@@ -105,6 +105,9 @@ export interface DockerContainerDetail {
   cpuPercent: string;
   memUsage: string;
   memPercent: string;
+  netIO: string;
+  blockIO: string;
+  pids: string;
 }
 
 export interface DockerImageDetail {
@@ -113,6 +116,7 @@ export interface DockerImageDetail {
   tag: string;
   size: string;
   createdSince: string;
+  inUse: boolean;
 }
 
 export async function listLocalDockerContainers(): Promise<{
@@ -136,7 +140,12 @@ export async function listLocalDockerContainers(): Promise<{
       ),
       execFileAsync(
         'docker',
-        ['stats', '--no-stream', '--format', '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}'],
+        [
+          'stats',
+          '--no-stream',
+          '--format',
+          '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}||{{.NetIO}}||{{.BlockIO}}||{{.PIDs}}',
+        ],
         { timeout: 8000 }
       ).catch(() => ({ stdout: '' })),
       execFileAsync(
@@ -146,14 +155,20 @@ export async function listLocalDockerContainers(): Promise<{
       ).catch(() => ({ stdout: '' })),
     ]);
 
-    const statsMap = new Map<string, { cpuPercent: string; memUsage: string; memPercent: string }>();
+    const statsMap = new Map<
+      string,
+      { cpuPercent: string; memUsage: string; memPercent: string; netIO: string; blockIO: string; pids: string }
+    >();
     for (const line of (statsRes.stdout || '').split('\n').filter(Boolean)) {
-      const [id, cpuPercent, memUsage, memPercent] = line.split('||');
+      const [id, cpuPercent, memUsage, memPercent, netIO, blockIO, pids] = line.split('||');
       if (id) {
         statsMap.set(id.trim().slice(0, 12), {
           cpuPercent: (cpuPercent || '0%').trim(),
           memUsage: (memUsage || '--').trim(),
           memPercent: (memPercent || '0%').trim(),
+          netIO: (netIO || '--').trim(),
+          blockIO: (blockIO || '--').trim(),
+          pids: (pids || '0').trim(),
         });
       }
     }
@@ -192,8 +207,20 @@ export async function listLocalDockerContainers(): Promise<{
           cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
           memUsage: st?.memUsage || '--',
           memPercent: st?.memPercent || '--',
+          netIO: st?.netIO || '--',
+          blockIO: st?.blockIO || '--',
+          pids: st?.pids || '0',
         };
       });
+
+    const usedImageRefs = new Set<string>();
+    for (const c of containers) {
+      const ref = (c.image || '').trim();
+      if (!ref) continue;
+      usedImageRefs.add(ref);
+      usedImageRefs.add(ref.slice(0, 12));
+      if (!ref.includes(':')) usedImageRefs.add(`${ref}:latest`);
+    }
 
     const images: DockerImageDetail[] = (imagesRes.stdout || '')
       .split('\n')
@@ -201,18 +228,104 @@ export async function listLocalDockerContainers(): Promise<{
       .filter(Boolean)
       .map((line) => {
         const [id, repository, tag, size, createdSince] = line.split('||');
+        const repo = repository || '<none>';
+        const tg = tag || '<none>';
+        const fullRef = `${repo}:${tg}`;
+        const inUse =
+          usedImageRefs.has(fullRef) ||
+          usedImageRefs.has(repo) ||
+          usedImageRefs.has((id || '').trim().slice(0, 12));
         return {
           id: id || '',
-          repository: repository || '<none>',
-          tag: tag || '<none>',
+          repository: repo,
+          tag: tg,
           size: size || '--',
           createdSince: createdSince || '',
+          inUse,
         };
       });
 
     return { available: true, containers, images };
   } catch (err: any) {
     return { available: false, containers: [], images: [], error: err.message };
+  }
+}
+
+export async function removeLocalDockerImages(
+  imageIds: string[],
+  force = false
+): Promise<{ ok: boolean; removed: string[]; failed: Array<{ id: string; error: string }>; output: string }> {
+  const safeIds = Array.from(
+    new Set(
+      (imageIds || [])
+        .map((s) => String(s || '').trim())
+        .filter((s) => /^[a-zA-Z0-9._:@/-]+$/.test(s))
+    )
+  );
+  if (safeIds.length === 0) {
+    return { ok: false, removed: [], failed: [], output: 'No valid image IDs provided' };
+  }
+
+  const removed: string[] = [];
+  const failed: Array<{ id: string; error: string }> = [];
+
+  for (const imgId of safeIds) {
+    try {
+      const args = force ? ['rmi', '-f', imgId] : ['rmi', imgId];
+      await execFileAsync('docker', args, { timeout: 20000 });
+      removed.push(imgId);
+    } catch (err: any) {
+      failed.push({ id: imgId, error: (err.stderr || err.message || 'Failed to remove image').trim() });
+    }
+  }
+
+  return {
+    ok: removed.length > 0 && failed.length === 0,
+    removed,
+    failed,
+    output:
+      failed.length === 0
+        ? `Removed ${removed.length} image(s) successfully.`
+        : `Removed ${removed.length}, failed ${failed.length}: ${failed[0].error}`,
+  };
+}
+
+export async function pruneUnusedLocalDockerImages(): Promise<{ ok: boolean; output: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync('docker', ['image', 'prune', '-a', '-f'], { timeout: 30000 });
+    return {
+      ok: true,
+      output: (stdout || stderr || 'Pruned unused Docker images.').trim(),
+    };
+  } catch (err: any) {
+    return { ok: false, output: (err.stderr || err.message || 'Prune failed').trim() };
+  }
+}
+
+export async function getLocalDockerLogs(
+  containerId: string,
+  options: { tail?: number; since?: string; timestamps?: boolean } = {}
+): Promise<{ ok: boolean; lines: string[]; raw: string }> {
+  const safeId = (containerId || '').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeId) return { ok: false, lines: [], raw: 'Invalid container ID' };
+  const tail = Math.min(Math.max(Number(options.tail) || 200, 20), 2000);
+  const args = ['logs', '--tail', String(tail)];
+  if (options.timestamps !== false) args.push('--timestamps');
+  const allowedSince = new Set(['5m', '15m', '1h', '6h', '24h']);
+  if (options.since && allowedSince.has(options.since)) {
+    args.push('--since', options.since);
+  }
+  args.push(safeId);
+
+  try {
+    const { stdout, stderr } = await execFileAsync('docker', args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+    // Docker writes container stderr logs to stderr and stdout logs to stdout; combine them
+    const raw = [stdout, stderr].filter(Boolean).join('\n').trim();
+    const lines = raw ? raw.split('\n') : [];
+    return { ok: true, lines, raw };
+  } catch (err: any) {
+    const msg = (err.stderr || err.message || 'Failed to read logs').trim();
+    return { ok: false, lines: [msg], raw: msg };
   }
 }
 

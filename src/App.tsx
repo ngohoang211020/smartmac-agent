@@ -4638,7 +4638,10 @@ function ClusterOrchestratorTab({
   const [addingOpen, setAddingOpen] = useState(false);
   const [selectedDockerNode, setSelectedDockerNode] = useState<string>('local');
   const [dockerContainers, setDockerContainers] = useState<any[]>([]);
+  const [dockerImages, setDockerImages] = useState<any[]>([]);
+  const [dockerSubTab, setDockerSubTab] = useState<'containers' | 'images'>('containers');
   const [dockerAvailable, setDockerAvailable] = useState(true);
+  const [dockerLoading, setDockerLoading] = useState(false);
   const [dockerLogOutput, setDockerLogOutput] = useState('');
 
   // Add VM Form
@@ -4666,14 +4669,19 @@ function ClusterOrchestratorTab({
 
   const loadDockerForNode = async (nodeId: string) => {
     setSelectedDockerNode(nodeId);
+    setDockerLoading(true);
     try {
       const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(nodeId)}/docker`);
       const data = await res.json();
       setDockerAvailable(Boolean(data.available));
       setDockerContainers(data.containers || []);
+      setDockerImages(data.images || []);
     } catch {
       setDockerAvailable(false);
       setDockerContainers([]);
+      setDockerImages([]);
+    } finally {
+      setDockerLoading(false);
     }
   };
 
@@ -4716,7 +4724,7 @@ function ClusterOrchestratorTab({
     refreshFleet();
   };
 
-  const handleDockerAction = async (containerId: string, action: 'start' | 'stop' | 'restart' | 'logs') => {
+  const handleDockerAction = async (containerId: string, action: 'start' | 'stop' | 'restart' | 'logs' | 'rm') => {
     const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(selectedDockerNode)}/docker/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -4950,14 +4958,33 @@ function ClusterOrchestratorTab({
 
       {/* Bottom Split: Remote Docker Container Manager + Multi-VM Broadcast Runner */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Docker Containers Panel */}
-        <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-3">
+        {/* Docker Containers & Images Detailed Inspector */}
+        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+            <div className="flex items-center gap-2">
               <h4 className="text-sm font-bold text-slate-900">
-                🐳 {isVi ? 'Quản Lý Docker Containers' : 'Docker Container Manager'} ({selectedDockerNode === 'local' ? 'Local' : selectedDockerNode})
+                🐳 {isVi ? 'Docker Compose & Containers' : 'Docker Compose & Containers'} ({selectedDockerNode === 'local' ? 'Local' : selectedDockerNode})
               </h4>
+              <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
+                <button
+                  onClick={() => setDockerSubTab('containers')}
+                  className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                    dockerSubTab === 'containers' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-500'
+                  }`}
+                >
+                  Containers ({dockerContainers.length})
+                </button>
+                <button
+                  onClick={() => setDockerSubTab('images')}
+                  className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                    dockerSubTab === 'images' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-500'
+                  }`}
+                >
+                  Images ({dockerImages.length})
+                </button>
+              </div>
             </div>
+
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => loadDockerForNode('local')}
@@ -4978,6 +5005,13 @@ function ClusterOrchestratorTab({
                   {n.name}
                 </button>
               ))}
+              <button
+                onClick={() => loadDockerForNode(selectedDockerNode)}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                title="Refresh Docker"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${dockerLoading ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           </div>
 
@@ -4985,43 +5019,117 @@ function ClusterOrchestratorTab({
             <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
               {isVi ? 'Docker chưa chạy hoặc chưa được cài trên máy chủ này.' : 'Docker daemon not running or not mounted on this node.'}
             </div>
+          ) : dockerSubTab === 'images' ? (
+            <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-80 overflow-y-auto text-xs">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 sticky top-0">
+                    <th className="py-2 px-3 font-semibold">Repository</th>
+                    <th className="py-2 px-3 font-semibold">Tag</th>
+                    <th className="py-2 px-3 font-semibold">Image ID</th>
+                    <th className="py-2 px-3 font-semibold">Size</th>
+                    <th className="py-2 px-3 font-semibold">Created</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {dockerImages.map((img, i) => (
+                    <tr key={`${img.id}-${i}`} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-bold text-slate-900">{img.repository}</td>
+                      <td className="py-2 px-3">
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px]">
+                          {img.tag}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono text-slate-400">{img.id.slice(0, 12)}</td>
+                      <td className="py-2 px-3 font-bold text-[#F26522]">{img.size}</td>
+                      <td className="py-2 px-3 text-slate-500">{img.createdSince}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : dockerContainers.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
               {isVi ? 'Không có container nào.' : 'No containers found.'}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto text-xs">
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1 text-xs">
               {dockerContainers.map((c) => (
-                <div key={c.id} className="p-3 flex items-center justify-between gap-2 hover:bg-slate-50">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${c.state === 'running' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                      <span className="font-bold text-slate-900 truncate">{c.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400 truncate">{c.image}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{c.status}</div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleDockerAction(c.id, c.state === 'running' ? 'restart' : 'start')}
-                      className="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold cursor-pointer"
-                    >
-                      {c.state === 'running' ? 'Restart' : 'Start'}
-                    </button>
-                    {c.state === 'running' && (
-                      <button
-                        onClick={() => handleDockerAction(c.id, 'stop')}
-                        className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold cursor-pointer"
+                <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:border-orange-300 transition space-y-2">
+                  {/* Top Row: Name, Compose Project Badge, Status & Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.state === 'running' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                      <span className="font-bold text-sm text-slate-900 truncate">{c.name}</span>
+                      {c.composeProject && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          compose: {c.composeProject}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          c.state === 'running' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                        }`}
                       >
-                        Stop
+                        {c.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleDockerAction(c.id, c.state === 'running' ? 'restart' : 'start')}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold cursor-pointer"
+                      >
+                        {c.state === 'running' ? 'Restart' : 'Start'}
                       </button>
-                    )}
-                    <button
-                      onClick={() => handleDockerAction(c.id, 'logs')}
-                      className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                    >
-                      Logs
-                    </button>
+                      {c.state === 'running' && (
+                        <button
+                          onClick={() => handleDockerAction(c.id, 'stop')}
+                          className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-semibold cursor-pointer"
+                        >
+                          Stop
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDockerAction(c.id, 'logs')}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                      >
+                        Logs
+                      </button>
+                      <button
+                        onClick={() => handleDockerAction(c.id, 'rm')}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                        title="Remove Container"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Detailed Metadata Grid: Image, CPU/RAM, Size, Ports, Network */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-slate-200/70 text-[11px]">
+                    <div className="min-w-0">
+                      <span className="text-slate-400 block">Image</span>
+                      <span className="font-mono font-semibold text-slate-800 truncate block" title={c.image}>
+                        {c.image}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">CPU / Memory</span>
+                      <span className="font-mono font-semibold text-indigo-700">
+                        {c.cpuPercent} • {c.memUsage}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Disk Size</span>
+                      <span className="font-mono font-semibold text-[#F26522]">{c.size}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-slate-400 block">Ports / Network</span>
+                      <span className="font-mono text-slate-700 truncate block" title={c.ports || c.networks}>
+                        {c.ports || c.networks || 'internal'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -5029,14 +5137,22 @@ function ClusterOrchestratorTab({
           )}
 
           {dockerLogOutput && (
-            <pre className="p-3 rounded-lg bg-slate-950 text-emerald-400 font-mono text-[11px] max-h-40 overflow-auto">
-              {dockerLogOutput}
-            </pre>
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span className="font-mono">Container Logs (last 80 lines)</span>
+                <button onClick={() => setDockerLogOutput('')} className="underline cursor-pointer">
+                  Close Logs
+                </button>
+              </div>
+              <pre className="p-3 rounded-lg bg-slate-950 text-emerald-400 font-mono text-[11px] max-h-48 overflow-auto">
+                {dockerLogOutput}
+              </pre>
+            </div>
           )}
         </div>
 
         {/* Multi-VM Broadcast Command Panel */}
-        <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-3 flex flex-col">
+        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-3 flex flex-col">
           <h4 className="text-sm font-bold text-slate-900">
             ⚡ {isVi ? 'Chạy Lệnh Đồng Loạt Trên Tất Cả VM (Broadcast)' : 'Multi-VM Broadcast Command'}
           </h4>

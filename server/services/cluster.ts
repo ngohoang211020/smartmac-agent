@@ -90,30 +90,93 @@ export async function getLocalNodeTelemetry() {
   };
 }
 
+export interface DockerContainerDetail {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  state: string;
+  ports: string;
+  size: string;
+  createdAt: string;
+  networks: string;
+  composeProject: string;
+  composeService: string;
+  cpuPercent: string;
+  memUsage: string;
+  memPercent: string;
+}
+
+export interface DockerImageDetail {
+  id: string;
+  repository: string;
+  tag: string;
+  size: string;
+  createdSince: string;
+}
+
 export async function listLocalDockerContainers(): Promise<{
   available: boolean;
-  containers: Array<{
-    id: string;
-    name: string;
-    image: string;
-    status: string;
-    state: string;
-    ports: string;
-  }>;
+  containers: DockerContainerDetail[];
+  images: DockerImageDetail[];
   error?: string;
 }> {
   try {
-    const { stdout } = await execFileAsync(
-      'docker',
-      ['ps', '-a', '--format', '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}'],
-      { timeout: 6000 }
-    );
-    const containers = stdout
+    const [psRes, statsRes, imagesRes] = await Promise.all([
+      execFileAsync(
+        'docker',
+        [
+          'ps',
+          '-a',
+          '--size',
+          '--format',
+          '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
+        ],
+        { timeout: 8000 }
+      ),
+      execFileAsync(
+        'docker',
+        ['stats', '--no-stream', '--format', '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}'],
+        { timeout: 8000 }
+      ).catch(() => ({ stdout: '' })),
+      execFileAsync(
+        'docker',
+        ['images', '--format', '{{.ID}}||{{.Repository}}||{{.Tag}}||{{.Size}}||{{.CreatedSince}}'],
+        { timeout: 6000 }
+      ).catch(() => ({ stdout: '' })),
+    ]);
+
+    const statsMap = new Map<string, { cpuPercent: string; memUsage: string; memPercent: string }>();
+    for (const line of (statsRes.stdout || '').split('\n').filter(Boolean)) {
+      const [id, cpuPercent, memUsage, memPercent] = line.split('||');
+      if (id) {
+        statsMap.set(id.trim().slice(0, 12), {
+          cpuPercent: (cpuPercent || '0%').trim(),
+          memUsage: (memUsage || '--').trim(),
+          memPercent: (memPercent || '0%').trim(),
+        });
+      }
+    }
+
+    const containers: DockerContainerDetail[] = (psRes.stdout || '')
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
       .map((line) => {
-        const [id, name, image, status, state, ports] = line.split('||');
+        const [
+          id,
+          name,
+          image,
+          status,
+          state,
+          ports,
+          size,
+          createdAt,
+          networks,
+          composeProject,
+          composeService,
+        ] = line.split('||');
+        const st = statsMap.get((id || '').trim().slice(0, 12));
         return {
           id: id || '',
           name: name || '',
@@ -121,24 +184,50 @@ export async function listLocalDockerContainers(): Promise<{
           status: status || '',
           state: (state || '').toLowerCase(),
           ports: ports || '',
+          size: size || '--',
+          createdAt: createdAt || '',
+          networks: networks || '',
+          composeProject: composeProject || '',
+          composeService: composeService || '',
+          cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
+          memUsage: st?.memUsage || '--',
+          memPercent: st?.memPercent || '--',
         };
       });
-    return { available: true, containers };
+
+    const images: DockerImageDetail[] = (imagesRes.stdout || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [id, repository, tag, size, createdSince] = line.split('||');
+        return {
+          id: id || '',
+          repository: repository || '<none>',
+          tag: tag || '<none>',
+          size: size || '--',
+          createdSince: createdSince || '',
+        };
+      });
+
+    return { available: true, containers, images };
   } catch (err: any) {
-    return { available: false, containers: [], error: err.message };
+    return { available: false, containers: [], images: [], error: err.message };
   }
 }
 
 export async function runLocalDockerAction(
   containerId: string,
-  action: 'start' | 'stop' | 'restart' | 'logs'
+  action: 'start' | 'stop' | 'restart' | 'logs' | 'rm'
 ): Promise<{ ok: boolean; output: string }> {
   const safeId = (containerId || '').replace(/[^a-zA-Z0-9._-]/g, '');
   if (!safeId) return { ok: false, output: 'Invalid container ID' };
   try {
     const args =
       action === 'logs'
-        ? ['logs', '--tail', '60', safeId]
+        ? ['logs', '--tail', '80', safeId]
+        : action === 'rm'
+        ? ['rm', '-f', safeId]
         : [action, safeId];
     const { stdout, stderr } = await execFileAsync('docker', args, { timeout: 15000 });
     return {
@@ -291,7 +380,7 @@ export async function getRemoteNodeDocker(nodeId: string) {
 export async function runRemoteNodeDockerAction(
   nodeId: string,
   containerId: string,
-  action: 'start' | 'stop' | 'restart' | 'logs'
+  action: 'start' | 'stop' | 'restart' | 'logs' | 'rm'
 ) {
   const nodes = await listClusterNodes();
   const node = nodes.find((n) => n.id === nodeId);

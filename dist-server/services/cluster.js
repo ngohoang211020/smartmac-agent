@@ -55,13 +55,35 @@ export async function getLocalNodeTelemetry() {
 }
 export async function listLocalDockerContainers() {
     try {
-        const { stdout } = await execFileAsync('docker', ['ps', '-a', '--format', '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}'], { timeout: 6000 });
-        const containers = stdout
+        const [psRes, statsRes, imagesRes] = await Promise.all([
+            execFileAsync('docker', [
+                'ps',
+                '-a',
+                '--size',
+                '--format',
+                '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
+            ], { timeout: 8000 }),
+            execFileAsync('docker', ['stats', '--no-stream', '--format', '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}'], { timeout: 8000 }).catch(() => ({ stdout: '' })),
+            execFileAsync('docker', ['images', '--format', '{{.ID}}||{{.Repository}}||{{.Tag}}||{{.Size}}||{{.CreatedSince}}'], { timeout: 6000 }).catch(() => ({ stdout: '' })),
+        ]);
+        const statsMap = new Map();
+        for (const line of (statsRes.stdout || '').split('\n').filter(Boolean)) {
+            const [id, cpuPercent, memUsage, memPercent] = line.split('||');
+            if (id) {
+                statsMap.set(id.trim().slice(0, 12), {
+                    cpuPercent: (cpuPercent || '0%').trim(),
+                    memUsage: (memUsage || '--').trim(),
+                    memPercent: (memPercent || '0%').trim(),
+                });
+            }
+        }
+        const containers = (psRes.stdout || '')
             .split('\n')
             .map((l) => l.trim())
             .filter(Boolean)
             .map((line) => {
-            const [id, name, image, status, state, ports] = line.split('||');
+            const [id, name, image, status, state, ports, size, createdAt, networks, composeProject, composeService,] = line.split('||');
+            const st = statsMap.get((id || '').trim().slice(0, 12));
             return {
                 id: id || '',
                 name: name || '',
@@ -69,12 +91,34 @@ export async function listLocalDockerContainers() {
                 status: status || '',
                 state: (state || '').toLowerCase(),
                 ports: ports || '',
+                size: size || '--',
+                createdAt: createdAt || '',
+                networks: networks || '',
+                composeProject: composeProject || '',
+                composeService: composeService || '',
+                cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
+                memUsage: st?.memUsage || '--',
+                memPercent: st?.memPercent || '--',
             };
         });
-        return { available: true, containers };
+        const images = (imagesRes.stdout || '')
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .map((line) => {
+            const [id, repository, tag, size, createdSince] = line.split('||');
+            return {
+                id: id || '',
+                repository: repository || '<none>',
+                tag: tag || '<none>',
+                size: size || '--',
+                createdSince: createdSince || '',
+            };
+        });
+        return { available: true, containers, images };
     }
     catch (err) {
-        return { available: false, containers: [], error: err.message };
+        return { available: false, containers: [], images: [], error: err.message };
     }
 }
 export async function runLocalDockerAction(containerId, action) {
@@ -83,8 +127,10 @@ export async function runLocalDockerAction(containerId, action) {
         return { ok: false, output: 'Invalid container ID' };
     try {
         const args = action === 'logs'
-            ? ['logs', '--tail', '60', safeId]
-            : [action, safeId];
+            ? ['logs', '--tail', '80', safeId]
+            : action === 'rm'
+                ? ['rm', '-f', safeId]
+                : [action, safeId];
         const { stdout, stderr } = await execFileAsync('docker', args, { timeout: 15000 });
         return {
             ok: true,

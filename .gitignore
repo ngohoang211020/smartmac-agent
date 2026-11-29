@@ -11,3 +11,4 @@ smartmac-data/
 .DS_Store
 *.log
 .local-alerts.json
+.local-hub-token.json

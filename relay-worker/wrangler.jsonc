@@ -5,5 +5,19 @@
   "compatibility_date": "2025-11-01",
   "vars": {
     "SENDER_NAME": "SmartMac DevOps Alerts"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HUB_ROOM",
+        "class_name": "SmartMacHubRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SmartMacHubRoom"]
+    }
+  ]
 }

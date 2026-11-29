@@ -5,6 +5,7 @@ import { spawn, execFileSync, type ChildProcess } from 'child_process';
 import type { WebSocket } from 'ws';
 import { recordAuditEvent } from '../security.js';
 import { listClusterNodes } from './cluster.js';
+import { dispatchHubCommand } from './hub.js';
 
 const BLOCKED_PATTERNS: Array<{ re: RegExp; reason: string }> = [
   { re: /\brm\s+-[^\n]*r[^\n]*f[^\n]*\s+\/(\s|$|\*)/i, reason: 'Blocked catastrophic rm -rf / command' },
@@ -314,9 +315,17 @@ export function attachTerminalSession(ws: WebSocket) {
       }
     }
 
-    // 2. If targeting a remote VM node, execute via remote node agent
+    // 2. If targeting a remote VM node, execute via Hub (Zero-Port) or direct remote node agent
     if (targetNodeId && targetNodeId !== 'local') {
       recordAuditEvent('terminal', 'remote_exec', targetNodeId, 'ok', command);
+      if (targetNodeId.startsWith('hub-')) {
+        const res = await dispatchHubCommand(targetNodeId, { kind: 'exec', command });
+        if (res.output) {
+          send({ type: res.ok ? 'stdout' : 'stderr', data: `${stripAnsi(String(res.output))}\n` });
+        }
+        send({ type: 'exit', code: res.ok ? 0 : 1, cwd });
+        return;
+      }
       try {
         const nodes = await listClusterNodes();
         const node = nodes.find((n) => n.id === targetNodeId);

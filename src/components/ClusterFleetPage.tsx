@@ -49,7 +49,10 @@ export function ClusterFleetPage({
   const [fleet, setFleet] = useState<FleetNode[]>([]);
   const [loadingFleet, setLoadingFleet] = useState(false);
 
-  // Add VM Form
+  // Add VM Form & Auto-Join Hub State
+  const [hubToken, setHubToken] = useState('');
+  const [autoJoinName, setAutoJoinName] = useState('');
+  const [connectMode, setConnectMode] = useState<'autojoin' | 'direct'>('autojoin');
   const [nodeName, setNodeName] = useState('');
   const [nodeUrl, setNodeUrl] = useState('');
   const [nodeSecret, setNodeSecret] = useState('');
@@ -76,6 +79,12 @@ export function ClusterFleetPage({
 
   useEffect(() => {
     refreshFleet();
+    fetch('/api/cluster/hub/token')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.token) setHubToken(d.token);
+      })
+      .catch(() => {});
   }, []);
 
   const stats = useMemo(() => {
@@ -155,6 +164,8 @@ export function ClusterFleetPage({
   };
 
   const activeSecretPreview = nodeSecret.trim() || 'change-me-secret';
+  const nameFlag = autoJoinName.trim() ? ` \\\n  -e SMARTMAC_NODE_NAME="${autoJoinName.trim()}"` : '';
+  const autoJoinDockerCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -e SMARTMAC_HUB_TOKEN="${hubToken || 'loading-token...'}"${nameFlag} \\\n  ${dockerHubImage.trim() || '211020/smartmac-agent:latest'}`;
   const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || '211020/smartmac-agent:latest'}`;
   const sourceCloneCmd = `git clone https://github.com/ngohoang211020/smartmac-agent.git && cd smartmac-agent && SMARTMAC_NODE_SECRET="${activeSecretPreview}" docker compose up -d`;
   const vmDockerDeployCmd = deployMethod === 'dockerhub' ? dockerHubRunCmd : sourceCloneCmd;
@@ -440,6 +451,112 @@ export function ClusterFleetPage({
 
       {/* SUB-TAB 3: DEPLOY AGENT & CONNECT NEW VM */}
       {subTab === 'deploy' && (
+        <div className="space-y-4">
+          {/* Mode Switcher: Auto-Join (Zero Port — Recommended) vs Direct IP/Port */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="font-bold text-slate-900">
+                {isVi ? 'Chọn cách thêm máy chủ VM:' : 'Choose how to connect a VM:'}
+              </span>
+            </div>
+            <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setConnectMode('autojoin')}
+                className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                  connectMode === 'autojoin' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                🚀 {isVi ? 'Tự động ghép nối (1 lệnh — Không mở port)' : 'Auto-Join (1 Command — Zero Ports)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectMode('direct')}
+                className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                  connectMode === 'direct' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                🌐 {isVi ? 'Kết nối trực tiếp qua IP/Port' : 'Direct IP/Port'}
+              </button>
+            </div>
+          </div>
+
+          {connectMode === 'autojoin' ? (
+            <div className="bg-[#1B2537] text-white p-6 rounded-2xl shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-amber-300">
+                    🚀 {isVi ? 'Chỉ cần 1 dòng lệnh — Không cần IP, Không cần mở Port!' : '1-Command Auto-Join — Zero IP, Zero Open Ports!'}
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-1">
+                    {isVi
+                      ? 'Dán lệnh dưới đây vào bất kỳ VPS / Linux VM / máy tính nào có Docker. Sau 5 giây, máy đó sẽ TỰ ĐỘNG hiện lên danh sách Cụm VM của bạn.'
+                      : 'Paste this command on any VPS / Linux VM with Docker. Within 5 seconds, it automatically appears in your VM Fleet list.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(autoJoinDockerCmd);
+                    setCopiedDeploy(true);
+                    setTimeout(() => setCopiedDeploy(false), 2000);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {copiedDeploy ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedDeploy ? 'Copied!' : isVi ? 'Copy Lệnh' : 'Copy Command'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">
+                    {isVi ? 'Tên gợi nhớ cho VM (tùy chọn)' : 'Friendly VM Name (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={autoJoinName}
+                    onChange={(e) => setAutoJoinName(e.target.value)}
+                    placeholder="VPS-Ubuntu-Prod"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Docker Hub Image</label>
+                  <input
+                    type="text"
+                    value={dockerHubImage}
+                    onChange={(e) => setDockerHubImage(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-300"
+                  />
+                </div>
+              </div>
+
+              <pre className="p-4 rounded-xl bg-slate-950 text-emerald-400 font-mono text-xs overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                {autoJoinDockerCmd}
+              </pre>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <span className="text-slate-400">
+                  {isVi
+                    ? 'Mã phòng riêng của bạn được mã hóa & lưu cục bộ trên máy này.'
+                    : 'Your private room token is stored locally on this machine.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await refreshFleet();
+                    onNodesChanged();
+                    setSubTab('fleet');
+                  }}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{isVi ? 'Đã chạy xong — Xem Danh Sách VM →' : 'Done — View VM Fleet →'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-6 bg-[#1B2537] text-white p-5 rounded-xl space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -575,6 +692,8 @@ export function ClusterFleetPage({
               </button>
             </div>
           </form>
+        </div>
+          )}
         </div>
       )}
     </div>

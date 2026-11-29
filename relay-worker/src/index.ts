@@ -2,6 +2,138 @@ export interface Env {
   RESEND_API_KEY: string;
   SENDER_EMAIL?: string; // Optional verified domain email (defaults to "SmartMac Alerts <onboarding@resend.dev>")
   RELAY_ACCESS_KEY?: string; // Optional shared key if you want private relay
+  HUB_ROOM: DurableObjectNamespace;
+}
+
+interface HubNodeRecord {
+  nodeId: string;
+  name: string;
+  hostname: string;
+  platform: string;
+  arch: string;
+  cpuLoad: number;
+  ramPercent: number;
+  diskPercent: number;
+  dockerCount: number;
+  dockerRunning: number;
+  containers: any[];
+  images: any[];
+  lastSeen: number;
+}
+
+interface HubPendingCmd {
+  cmdId: string;
+  nodeId: string;
+  kind: 'exec' | 'docker_action';
+  command?: string;
+  containerId?: string;
+  action?: string;
+  createdAt: number;
+}
+
+export class SmartMacHubRoom {
+  private nodes = new Map<string, HubNodeRecord>();
+  private pendingCmds = new Map<string, HubPendingCmd[]>();
+  private results = new Map<string, { ok: boolean; output: string; finishedAt: number }>();
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    // 1. VM Agent heartbeat (every 5s) -> updates telemetry & picks up queued commands
+    if (request.method === 'POST' && url.pathname === '/hub/heartbeat') {
+      const body = (await request.json()) as Partial<HubNodeRecord>;
+      const nodeId = String(body.nodeId || body.hostname || 'vm').slice(0, 64);
+      this.nodes.set(nodeId, {
+        nodeId,
+        name: String(body.name || body.hostname || nodeId).slice(0, 64),
+        hostname: String(body.hostname || nodeId).slice(0, 64),
+        platform: String(body.platform || 'linux').slice(0, 40),
+        arch: String(body.arch || 'x64').slice(0, 20),
+        cpuLoad: Number(body.cpuLoad) || 0,
+        ramPercent: Number(body.ramPercent) || 0,
+        diskPercent: Number(body.diskPercent) || 0,
+        dockerCount: Number(body.dockerCount) || 0,
+        dockerRunning: Number(body.dockerRunning) || 0,
+        containers: Array.isArray(body.containers) ? body.containers.slice(0, 80) : [],
+        images: Array.isArray(body.images) ? body.images.slice(0, 80) : [],
+        lastSeen: Date.now(),
+      });
+
+      const queue = this.pendingCmds.get(nodeId) || [];
+      this.pendingCmds.delete(nodeId);
+      return jsonResponse({ ok: true, commands: queue });
+    }
+
+    // 2. VM Agent posts back command result
+    if (request.method === 'POST' && url.pathname === '/hub/result') {
+      const body = (await request.json()) as { cmdId?: string; ok?: boolean; output?: string };
+      if (body.cmdId) {
+        this.results.set(body.cmdId, {
+          ok: Boolean(body.ok),
+          output: String(body.output || '').slice(0, 32000),
+          finishedAt: Date.now(),
+        });
+        // Prune old results > 5m
+        const cutoff = Date.now() - 5 * 60 * 1000;
+        for (const [k, v] of this.results.entries()) {
+          if (v.finishedAt < cutoff) this.results.delete(k);
+        }
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    // 3. Master UI fetches all auto-joined VMs in this room
+    if (request.method === 'GET' && url.pathname === '/hub/nodes') {
+      const now = Date.now();
+      const list = Array.from(this.nodes.values()).map((n) => ({
+        ...n,
+        online: now - n.lastSeen < 22000,
+        viaHub: true,
+      }));
+      return jsonResponse({ ok: true, nodes: list });
+    }
+
+    // 4. Master UI removes an offline VM from the room
+    if (request.method === 'DELETE' && url.pathname.startsWith('/hub/nodes/')) {
+      const nodeId = decodeURIComponent(url.pathname.slice('/hub/nodes/'.length));
+      this.nodes.delete(nodeId);
+      this.pendingCmds.delete(nodeId);
+      return jsonResponse({ ok: true });
+    }
+
+    // 5. Master UI queues a command / Docker action for a reverse-connected VM
+    if (request.method === 'POST' && url.pathname === '/hub/command') {
+      const body = (await request.json()) as Partial<HubPendingCmd>;
+      const nodeId = String(body.nodeId || '');
+      if (!nodeId || !this.nodes.has(nodeId)) {
+        return jsonResponse({ ok: false, message: 'VM node not found in hub room' }, 404);
+      }
+      const cmdId = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const entry: HubPendingCmd = {
+        cmdId,
+        nodeId,
+        kind: body.kind === 'docker_action' ? 'docker_action' : 'exec',
+        command: body.command,
+        containerId: body.containerId,
+        action: body.action,
+        createdAt: Date.now(),
+      };
+      const existing = this.pendingCmds.get(nodeId) || [];
+      existing.push(entry);
+      this.pendingCmds.set(nodeId, existing);
+      return jsonResponse({ ok: true, cmdId });
+    }
+
+    // 6. Master UI polls for command result
+    if (request.method === 'GET' && url.pathname.startsWith('/hub/result/')) {
+      const cmdId = decodeURIComponent(url.pathname.slice('/hub/result/'.length));
+      const res = this.results.get(cmdId);
+      if (!res) return jsonResponse({ ready: false });
+      return jsonResponse({ ready: true, ok: res.ok, output: res.output });
+    }
+
+    return jsonResponse({ ok: false, message: 'Unknown hub endpoint' }, 404);
+  }
 }
 
 interface AlertPayload {
@@ -164,8 +296,20 @@ export default {
         ok: true,
         service: 'smartmac-alert-relay',
         provider: 'resend',
+        hubEnabled: Boolean(env.HUB_ROOM),
         configured: Boolean(env.RESEND_API_KEY),
       });
+    }
+
+    // Route all /hub/* traffic to the private Durable Object room keyed by x-hub-token
+    if (url.pathname.startsWith('/hub/')) {
+      const token = (request.headers.get('x-hub-token') || '').trim();
+      if (!token || token.length < 12) {
+        return jsonResponse({ ok: false, message: 'Missing or invalid x-hub-token (min 12 chars)' }, 401);
+      }
+      const id = env.HUB_ROOM.idFromName(token);
+      const stub = env.HUB_ROOM.get(id);
+      return stub.fetch(request);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/send-alert') {

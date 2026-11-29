@@ -14,6 +14,7 @@ import { loadConfig, saveConfig, resetGmailSession, getGmailOAuthUrl, handleGmai
 import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, inspectVpsOverviewViaSsh, listVpsDockerViaSsh, runVpsDockerActionViaSsh, } from './services/vps.js';
 import { getRemoteAccessStatus, startCloudflareTunnel, stopCloudflareTunnel, installCloudflaredTool, } from './services/remoteAccess.js';
 import { loadAlertConfig, saveAlertConfig, getAlertHistory, sendTestAlertEmail, evaluateAlertRules, startAlertMonitorLoop, } from './services/alerts.js';
+import { getOrCreateHubToken, regenerateHubToken, fetchHubNodes, deleteHubNode, dispatchHubCommand, startHubAgentLoopIfConfigured, DEFAULT_HUB_URL, } from './services/hub.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
@@ -165,6 +166,7 @@ app.post('/api/alerts/check-now', async (req, res) => {
     res.json({ ok: true, ...result, history: getAlertHistory(50) });
 });
 startAlertMonitorLoop();
+startHubAgentLoopIfConfigured();
 // Automatic DevOps Audit Trail for sensitive POST/DELETE mutations
 app.use('/api', (req, _res, next) => {
     if (req.method === 'POST' || req.method === 'DELETE') {
@@ -624,14 +626,33 @@ app.post('/api/node/exec', nodeSecretAuthGuard, async (req, res) => {
     res.json(result);
 });
 // --- MASTER CLUSTER ORCHESTRATOR ROUTES (manage N remote VMs from 1 web UI) ---
+app.get('/api/cluster/hub/token', async (_req, res) => {
+    const token = await getOrCreateHubToken();
+    res.json({ ok: true, token, hubUrl: DEFAULT_HUB_URL });
+});
+app.post('/api/cluster/hub/regenerate', async (_req, res) => {
+    const token = await regenerateHubToken();
+    res.json({ ok: true, token, hubUrl: DEFAULT_HUB_URL });
+});
 app.get('/api/cluster/nodes', async (_req, res) => {
-    const nodes = await listClusterNodes();
+    const [directNodes, hubNodes] = await Promise.all([listClusterNodes(), fetchHubNodes()]);
     res.json({
-        nodes: nodes.map((n) => ({
-            ...n,
-            secret: n.secret ? '••••••••' : '',
-            hasSecret: Boolean(n.secret),
-        })),
+        nodes: [
+            ...hubNodes.map((h) => ({
+                id: h.nodeId,
+                name: h.name,
+                url: 'Auto-Join Hub (Zero Port)',
+                tags: ['Auto-Join', h.platform],
+                viaHub: true,
+                secret: '',
+                hasSecret: true,
+            })),
+            ...directNodes.map((n) => ({
+                ...n,
+                secret: n.secret ? '••••••••' : '',
+                hasSecret: Boolean(n.secret),
+            })),
+        ],
     });
 });
 app.post('/api/cluster/nodes', async (req, res) => {
@@ -644,29 +665,67 @@ app.post('/api/cluster/nodes', async (req, res) => {
     }
 });
 app.delete('/api/cluster/nodes/:id', async (req, res) => {
+    if (req.params.id.startsWith('hub-')) {
+        await deleteHubNode(req.params.id);
+        return res.json({ ok: true });
+    }
     const nodes = await deleteClusterNode(req.params.id);
     res.json({ ok: true, nodes });
 });
 app.get('/api/cluster/fleet', async (_req, res) => {
     try {
-        const fleet = await pollAllClusterNodes();
-        res.json({ fleet, checkedAt: Date.now() });
+        const [directFleet, hubNodes] = await Promise.all([pollAllClusterNodes(), fetchHubNodes()]);
+        const hubFleet = hubNodes.map((h) => ({
+            nodeId: h.nodeId,
+            name: h.name,
+            url: `Auto-Join (${h.hostname})`,
+            online: h.online,
+            latencyMs: h.online ? Math.max(1, Math.round((Date.now() - h.lastSeen) / 1000)) : undefined,
+            cpuLoad: h.cpuLoad,
+            ramPercent: h.ramPercent,
+            diskPercent: h.diskPercent,
+            dockerCount: h.dockerCount,
+            viaHub: true,
+            error: h.online ? undefined : 'No heartbeat in last 22s',
+        }));
+        res.json({ fleet: [...hubFleet, ...directFleet], checkedAt: Date.now() });
     }
     catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 app.get('/api/cluster/nodes/:id/docker', async (req, res) => {
-    const data = req.params.id === 'local'
-        ? await listLocalDockerContainers()
-        : await getRemoteNodeDocker(req.params.id);
+    if (req.params.id === 'local') {
+        return res.json(await listLocalDockerContainers());
+    }
+    if (req.params.id.startsWith('hub-')) {
+        const hubNodes = await fetchHubNodes();
+        const found = hubNodes.find((h) => h.nodeId === req.params.id);
+        if (!found)
+            return res.json({ available: false, containers: [], images: [] });
+        return res.json({
+            available: true,
+            containers: found.containers || [],
+            images: found.images || [],
+        });
+    }
+    const data = await getRemoteNodeDocker(req.params.id);
     res.json(data);
 });
 app.post('/api/cluster/nodes/:id/docker/action', async (req, res) => {
     const { containerId, action } = req.body;
-    const result = req.params.id === 'local'
-        ? await runLocalDockerAction(String(containerId || ''), action)
-        : await runRemoteNodeDockerAction(req.params.id, String(containerId || ''), action);
+    if (req.params.id === 'local') {
+        return res.json(await runLocalDockerAction(String(containerId || ''), action));
+    }
+    if (req.params.id.startsWith('hub-')) {
+        const result = await dispatchHubCommand(req.params.id, {
+            kind: 'docker_action',
+            containerId: String(containerId || ''),
+            action,
+        });
+        return res.json(result);
+    }
+    const result = await runRemoteNodeDockerAction(req.params.id, String(containerId || ''), action);
     res.json(result);
 });
 app.post('/api/cluster/nodes/:id/docker/logs', async (req, res) => {
@@ -674,6 +733,14 @@ app.post('/api/cluster/nodes/:id/docker/logs', async (req, res) => {
     if (req.params.id === 'local') {
         const result = await getLocalDockerLogs(String(containerId || ''), { tail, since, timestamps });
         return res.json(result);
+    }
+    if (req.params.id.startsWith('hub-')) {
+        const result = await dispatchHubCommand(req.params.id, {
+            kind: 'docker_action',
+            containerId: String(containerId || ''),
+            action: 'logs',
+        });
+        return res.json({ ok: result.ok, lines: result.output ? result.output.split('\n') : [], raw: result.output });
     }
     const fallback = await runRemoteNodeDockerAction(req.params.id, String(containerId || ''), 'logs');
     const lines = fallback.output ? fallback.output.split('\n') : [];

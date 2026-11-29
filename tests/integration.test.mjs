@@ -146,3 +146,102 @@ test('WebSocket /ws/terminal: exec, Tab completion, Ctrl+C kill, and rm -rf / gu
     });
   });
 });
+
+test('API: Multi-VM Hub token, fleet, nodes, and Uptime Monitor CRUD work', async () => {
+  const hubTok = await getJson('/api/cluster/hub/token');
+  assert.equal(hubTok.status, 200);
+  assert.equal(hubTok.data.ok, true);
+  assert.ok(typeof hubTok.data.token === 'string' && hubTok.data.token.startsWith('sm_'));
+
+  const nodes = await getJson('/api/cluster/nodes');
+  assert.equal(nodes.status, 200);
+  assert.ok(Array.isArray(nodes.data.nodes));
+
+  const fleet = await getJson('/api/cluster/fleet');
+  assert.equal(fleet.status, 200);
+  assert.ok(Array.isArray(fleet.data.fleet));
+
+  const uptimeList = await getJson('/api/uptime/monitors');
+  assert.equal(uptimeList.status, 200);
+  assert.ok(Array.isArray(uptimeList.data.monitors));
+});
+
+test('WebSocket /ws: streams live SystemSnapshot telemetry packet', async () => {
+  await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${WS_BASE}/ws`, { origin: BASE });
+    const timer = setTimeout(() => {
+      ws.close();
+      reject(new Error('Telemetry WebSocket timed out'));
+    }, 8000);
+
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type === 'snapshot') {
+        assert.ok(msg.data?.hostname);
+        assert.equal(typeof msg.data?.cpu?.currentLoad, 'number');
+        clearTimeout(timer);
+        ws.close();
+        resolve();
+      }
+    });
+
+    ws.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+});
+
+test('Security: Admin PIN set, 401 lock enforcement, verify unlock, and disable flow', async () => {
+  // Set PIN
+  const setRes = await fetch(`${BASE}/api/security/set-pin`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPin: '', newPin: '2468' }),
+  });
+  const setData = await setRes.json();
+  assert.equal(setRes.status, 200);
+  assert.equal(setData.ok, true);
+
+  // Unauthenticated API call must be rejected with 401
+  const lockedRes = await fetch(`${BASE}/api/system/snapshot`);
+  assert.equal(lockedRes.status, 401);
+
+  // Wrong PIN must fail
+  const badRes = await fetch(`${BASE}/api/security/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: '0000' }),
+  });
+  assert.equal(badRes.status, 401);
+
+  // Correct PIN must return valid session token
+  const okRes = await fetch(`${BASE}/api/security/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: '2468' }),
+  });
+  const okData = await okRes.json();
+  assert.equal(okRes.status, 200);
+  assert.equal(okData.ok, true);
+  assert.ok(okData.token);
+
+  // Authenticated call succeeds
+  const authRes = await fetch(`${BASE}/api/system/snapshot`, {
+    headers: { 'x-smartmac-token': okData.token },
+  });
+  assert.equal(authRes.status, 200);
+
+  // Clean up: disable PIN
+  const clearRes = await fetch(`${BASE}/api/security/set-pin`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-smartmac-token': okData.token,
+    },
+    body: JSON.stringify({ currentPin: '2468', newPin: '' }),
+  });
+  const clearData = await clearRes.json();
+  assert.equal(clearRes.status, 200);
+  assert.equal(clearData.ok, true);
+});

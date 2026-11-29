@@ -3,7 +3,8 @@ import path from 'path';
 import tls from 'tls';
 import { recordAuditEvent } from '../security.js';
 
-const UPTIME_STORE_PATH = path.join(process.cwd(), '.local-uptime-monitors.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const UPTIME_STORE_PATH = path.join(DATA_DIR, '.local-uptime-monitors.json');
 
 export interface UptimeBeat {
   ts: number;

@@ -6,7 +6,8 @@ import { listLocalDockerContainers, getLocalDockerLogs, pollAllClusterNodes } fr
 import { loadConfig, sendGmailMessage } from './social.js';
 import { recordAuditEvent } from '../security.js';
 
-const ALERTS_CONFIG_PATH = path.join(process.cwd(), '.local-alerts.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const ALERTS_CONFIG_PATH = path.join(DATA_DIR, '.local-alerts.json');
 export const DEFAULT_ALERT_RELAY_URL =
   process.env.SMARTMAC_ALERT_RELAY_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
 

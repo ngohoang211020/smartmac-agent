@@ -15,8 +15,9 @@ function openUrlCrossPlatform(url: string) {
   return execAsync(`xdg-open "${url}"`);
 }
 
-const CONFIG_PATH = path.join(process.cwd(), '.local-agent-config.json');
-const CACHE_PATH = path.join(process.cwd(), '.gmail-inbox-cache.txt');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const CONFIG_PATH = path.join(DATA_DIR, '.local-agent-config.json');
+const CACHE_PATH = path.join(DATA_DIR, '.gmail-inbox-cache.txt');
 
 export const DEFAULT_OAUTH_CLIENT_ID =
   process.env.SMARTMAC_DEFAULT_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';

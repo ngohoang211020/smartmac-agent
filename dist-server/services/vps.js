@@ -5,7 +5,8 @@ import { promisify } from 'util';
 import os from 'os';
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
-const VPS_STORE_PATH = path.join(process.cwd(), '.local-vps-servers.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const VPS_STORE_PATH = path.join(DATA_DIR, '.local-vps-servers.json');
 export async function listVpsServers() {
     try {
         const raw = await fs.readFile(VPS_STORE_PATH, 'utf-8');

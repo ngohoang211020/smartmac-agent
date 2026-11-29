@@ -2,7 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
-const SECURITY_CONFIG_PATH = path.join(process.cwd(), '.local-security.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const SECURITY_CONFIG_PATH = path.join(DATA_DIR, '.local-security.json');
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_PIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 60 * 1000; // 60 seconds

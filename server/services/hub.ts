@@ -11,7 +11,8 @@ import {
 } from './cluster.js';
 import { getSystemSnapshot, FRIENDLY_HOSTNAME } from './system.js';
 
-const HUB_TOKEN_PATH = path.join(process.cwd(), '.local-hub-token.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const HUB_TOKEN_PATH = path.join(DATA_DIR, '.local-hub-token.json');
 export const DEFAULT_HUB_URL =
   process.env.SMARTMAC_HUB_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
 

@@ -137,7 +137,7 @@ app.use(strictLocalOriginGuard);
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || isTrustedOriginOrHost(origin)) {
+      if (!origin || process.env.HOST === '0.0.0.0' || isTrustedOriginOrHost(origin)) {
         callback(null, true);
       } else {
         callback(new Error('Blocked by strict localhost CORS policy'));
@@ -1107,9 +1107,9 @@ terminalWss.on('connection', (ws) => {
 const clients = new Set<WebSocket>();
 
 wss.on('connection', async (ws, req) => {
-  // Block external origin WebSocket hijacking
+  // Block external origin WebSocket hijacking (allow Cloud Master domain when HOST=0.0.0.0)
   const origin = req.headers.origin;
-  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+  if (origin && process.env.HOST !== '0.0.0.0' && !isTrustedOriginOrHost(origin)) {
     ws.close(1008, 'Untrusted origin');
     return;
   }

@@ -2,7 +2,8 @@ import fs from 'fs/promises';
 import path from 'path';
 import tls from 'tls';
 import { recordAuditEvent } from '../security.js';
-const UPTIME_STORE_PATH = path.join(process.cwd(), '.local-uptime-monitors.json');
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const UPTIME_STORE_PATH = path.join(DATA_DIR, '.local-uptime-monitors.json');
 let monitorsCache = null;
 let loopStarted = false;
 async function persistMonitors(list) {

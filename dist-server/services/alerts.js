@@ -6,8 +6,11 @@ import { listLocalDockerContainers, getLocalDockerLogs, pollAllClusterNodes } fr
 import { loadConfig, sendGmailMessage } from './social.js';
 import { recordAuditEvent } from '../security.js';
 const ALERTS_CONFIG_PATH = path.join(process.cwd(), '.local-alerts.json');
+export const DEFAULT_ALERT_RELAY_URL = process.env.SMARTMAC_ALERT_RELAY_URL || '';
 const DEFAULT_CONFIG = {
     enabled: false,
+    deliveryMode: DEFAULT_ALERT_RELAY_URL ? 'relay' : 'gmail',
+    relayUrl: DEFAULT_ALERT_RELAY_URL,
     recipientEmail: '',
     cooldownMinutes: 15,
     cpuThreshold: 85,
@@ -33,6 +36,8 @@ export async function saveAlertConfig(partial) {
     const current = await loadAlertConfig();
     const next = {
         enabled: Boolean(partial.enabled ?? current.enabled),
+        deliveryMode: partial.deliveryMode === 'relay' || partial.deliveryMode === 'gmail' ? partial.deliveryMode : current.deliveryMode,
+        relayUrl: String(partial.relayUrl ?? current.relayUrl ?? DEFAULT_ALERT_RELAY_URL).trim(),
         recipientEmail: String(partial.recipientEmail ?? current.recipientEmail).trim(),
         cooldownMinutes: Math.max(1, Math.min(1440, Number(partial.cooldownMinutes ?? current.cooldownMinutes) || 15)),
         cpuThreshold: Math.max(10, Math.min(100, Number(partial.cpuThreshold ?? current.cpuThreshold) || 85)),
@@ -196,13 +201,41 @@ function buildRichAlertHtml(params) {
 </body>
 </html>`;
 }
+async function dispatchAlertEmail(cfg, to, subject, body, structured) {
+    const activeRelayUrl = (cfg.relayUrl || DEFAULT_ALERT_RELAY_URL || '').trim().replace(/\/$/, '');
+    if (cfg.deliveryMode === 'relay') {
+        if (!activeRelayUrl) {
+            return {
+                ok: false,
+                message: 'SmartMac Alert Relay URL is not set yet. Deploy relay-worker/ and paste your Worker URL.',
+            };
+        }
+        try {
+            const res = await fetch(`${activeRelayUrl}/api/send-alert`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ to, ...structured }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+                return { ok: false, message: data.message || `Relay HTTP ${res.status}` };
+            }
+            return { ok: true, message: data.message || `Sent via SmartMac Relay to ${to}` };
+        }
+        catch (err) {
+            return { ok: false, message: `Relay unreachable: ${err?.message || err}` };
+        }
+    }
+    const html = buildRichAlertHtml(structured);
+    return sendGmailMessage(to, subject, body, html);
+}
 export async function sendTestAlertEmail(recipientOverride) {
     const cfg = await loadAlertConfig();
     const to = (recipientOverride || '').trim() || (await resolveRecipient(cfg));
     if (!to) {
         return {
             ok: false,
-            message: 'Please connect Gmail or enter a recipient email address first.',
+            message: 'Please enter a recipient email address first.',
         };
     }
     const snap = await getSystemSnapshot();
@@ -216,13 +249,14 @@ export async function sendTestAlertEmail(recipientOverride) {
         `Docker Down Alert: ${cfg.alertOnDockerDown ? 'ON' : 'OFF'}`,
         `VM Offline Alert: ${cfg.alertOnVmOffline ? 'ON' : 'OFF'}`,
     ].join('\n');
-    const html = buildRichAlertHtml({
+    const res = await dispatchAlertEmail(cfg, to, subject, body, {
         severity: 'info',
-        rule: 'Gmail Alert Channel Verification',
+        rule: 'Alert Channel Verification',
         hostname: snap.hostname,
         headline: `SmartMac monitoring is connected and active on ${snap.hostname}`,
         details: [
             { label: 'Host', value: snap.hostname },
+            { label: 'Delivery', value: cfg.deliveryMode === 'relay' ? 'SmartMac Brevo Relay' : 'Direct Gmail' },
             { label: 'Thresholds', value: `CPU ≥ ${cfg.cpuThreshold}% • RAM ≥ ${cfg.ramThreshold}% • Disk ≥ ${cfg.diskThreshold}%` },
             { label: 'Docker Watch', value: cfg.alertOnDockerDown ? (cfg.watchedContainers.length ? cfg.watchedContainers.join(', ') : 'All containers') : 'Disabled' },
             { label: 'VM Offline Alert', value: cfg.alertOnVmOffline ? 'Enabled' : 'Disabled' },
@@ -233,11 +267,10 @@ export async function sendTestAlertEmail(recipientOverride) {
         diskPercent: mainDisk?.usePercent ?? 0,
         quickTip: 'Open http://127.0.0.1:4545 → Kết nối & Bảo mật → Cảnh báo Gmail to customize rules.',
     });
-    const res = await sendGmailMessage(to, subject, body, html);
     recordAlert({
         rule: 'test_alert',
         severity: 'info',
-        message: `Test alert email to ${to}`,
+        message: `Test alert email to ${to} (${cfg.deliveryMode})`,
         emailSent: res.ok,
         emailError: res.ok ? undefined : res.message,
     });
@@ -386,7 +419,7 @@ export async function evaluateAlertRules(forceSend = false) {
         if (recipient) {
             const subject = `[SmartMac ${item.severity.toUpperCase()}] ${item.rule} — ${item.target}`;
             const body = `${item.message}\n\nChecked at: ${new Date().toLocaleString()}\nRule: ${item.rule}`;
-            const html = buildRichAlertHtml({
+            const res = await dispatchAlertEmail(cfg, recipient, subject, body, {
                 severity: item.severity,
                 rule: item.rule,
                 hostname: hostName,
@@ -404,7 +437,6 @@ export async function evaluateAlertRules(forceSend = false) {
                 recentLogs: item.recentLogs,
                 quickTip: item.quickTip,
             });
-            const res = await sendGmailMessage(recipient, subject, body, html);
             emailSent = res.ok;
             if (!res.ok)
                 emailError = res.message;

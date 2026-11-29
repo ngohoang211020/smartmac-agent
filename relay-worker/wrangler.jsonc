@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "smartmac-alert-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "vars": {
+    "SENDER_NAME": "SmartMac DevOps Alerts"
+  }
+}

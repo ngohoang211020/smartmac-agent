@@ -14,6 +14,8 @@ import type { Lang } from '../i18n';
 
 interface AlertConfig {
   enabled: boolean;
+  deliveryMode: 'relay' | 'gmail';
+  relayUrl: string;
   recipientEmail: string;
   cooldownMinutes: number;
   cpuThreshold: number;
@@ -46,6 +48,8 @@ export function AlertsPage({
   const isVi = lang === 'vi';
   const [config, setConfig] = useState<AlertConfig>({
     enabled: false,
+    deliveryMode: 'gmail',
+    relayUrl: '',
     recipientEmail: '',
     cooldownMinutes: 15,
     cpuThreshold: 85,
@@ -317,7 +321,7 @@ export function AlertsPage({
           </button>
           <button
             onClick={handleSendTest}
-            disabled={testing || !gmailConnected}
+            disabled={testing || (config.deliveryMode === 'gmail' ? !gmailConnected : !config.relayUrl)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1B2537] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-40"
           >
             <Send className="w-3.5 h-3.5 text-[#F26522]" />
@@ -423,6 +427,52 @@ export function AlertsPage({
               {config.enabled ? (isVi ? 'ĐANG BẬT' : 'ENABLED') : (isVi ? 'ĐANG TẮT' : 'DISABLED')}
             </span>
           </label>
+        </div>
+
+        {/* Delivery Channel Selector: SmartMac Brevo Relay vs Personal Gmail */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-slate-800">
+              {isVi ? 'Kênh gửi email cảnh báo:' : 'Email Delivery Channel:'}
+            </span>
+            <div className="flex rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setConfig({ ...config, deliveryMode: 'relay' })}
+                className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                  config.deliveryMode === 'relay' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                🚀 {isVi ? 'SmartMac Relay (Brevo — Không cần đăng nhập Gmail)' : 'SmartMac Relay (Brevo — Zero Setup)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfig({ ...config, deliveryMode: 'gmail' })}
+                className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                  config.deliveryMode === 'gmail' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                📧 {isVi ? 'Tự gửi bằng Gmail cá nhân' : 'Personal Gmail'}
+              </button>
+            </div>
+          </div>
+
+          {config.deliveryMode === 'relay' && (
+            <div>
+              <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                {isVi
+                  ? 'SmartMac Relay Worker URL (Deploy miễn phí từ thư mục relay-worker/)'
+                  : 'SmartMac Relay Worker URL (Free Cloudflare Worker from relay-worker/)'}
+              </label>
+              <input
+                type="url"
+                value={config.relayUrl}
+                onChange={(e) => setConfig({ ...config, relayUrl: e.target.value })}
+                placeholder="https://smartmac-alert-relay.<your-subdomain>.workers.dev"
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 font-mono text-xs text-slate-800"
+              />
+            </div>
+          )}
         </div>
 
         {/* Recipient & Cooldown */}

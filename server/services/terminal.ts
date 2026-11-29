@@ -57,21 +57,30 @@ export function attachTerminalSession(ws: WebSocket) {
   });
 
   const killActive = () => {
-    if (activeChild && !activeChild.killed) {
-      try {
-        activeChild.kill('SIGINT');
-        setTimeout(() => {
-          if (activeChild && !activeChild.killed) {
-            try {
-              activeChild.kill('SIGKILL');
-            } catch {
-              // ignore
-            }
+    if (activeChild && !activeChild.killed && activeChild.pid) {
+      const pid = activeChild.pid;
+      const signalTree = (sig: NodeJS.Signals) => {
+        try {
+          if (process.platform !== 'win32') {
+            process.kill(-pid, sig);
+          } else {
+            activeChild?.kill(sig);
           }
-        }, 1200);
-      } catch {
-        // ignore
-      }
+        } catch {
+          try {
+            activeChild?.kill(sig);
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      signalTree('SIGINT');
+      setTimeout(() => {
+        if (activeChild && activeChild.pid === pid && !activeChild.killed) {
+          signalTree('SIGKILL');
+        }
+      }, 600);
     }
   };
 
@@ -86,6 +95,13 @@ export function attachTerminalSession(ws: WebSocket) {
     if (msg.type === 'kill') {
       killActive();
       send({ type: 'stderr', data: '^C\n' });
+      return;
+    }
+
+    if (msg.type === 'eof') {
+      if (activeChild && activeChild.stdin && !activeChild.stdin.destroyed) {
+        activeChild.stdin.end();
+      }
       return;
     }
 
@@ -187,6 +203,7 @@ export function attachTerminalSession(ws: WebSocket) {
 
     const child = spawn(file, args, {
       cwd,
+      detached: process.platform !== 'win32',
       env: {
         ...process.env,
         PATH: enhancedPath,

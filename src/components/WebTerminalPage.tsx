@@ -192,6 +192,13 @@ export function WebTerminalPage({
       }
       return;
     }
+    if (e.ctrlKey && e.key.toLowerCase() === 'd') {
+      if (running && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        e.preventDefault();
+        wsRef.current.send(JSON.stringify({ type: 'eof' }));
+      }
+      return;
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'l') {
       e.preventDefault();
       setLines([]);

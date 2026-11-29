@@ -50,23 +50,32 @@ export function attachTerminalSession(ws) {
         platform: process.platform,
     });
     const killActive = () => {
-        if (activeChild && !activeChild.killed) {
-            try {
-                activeChild.kill('SIGINT');
-                setTimeout(() => {
-                    if (activeChild && !activeChild.killed) {
-                        try {
-                            activeChild.kill('SIGKILL');
-                        }
-                        catch {
-                            // ignore
-                        }
+        if (activeChild && !activeChild.killed && activeChild.pid) {
+            const pid = activeChild.pid;
+            const signalTree = (sig) => {
+                try {
+                    if (process.platform !== 'win32') {
+                        process.kill(-pid, sig);
                     }
-                }, 1200);
-            }
-            catch {
-                // ignore
-            }
+                    else {
+                        activeChild?.kill(sig);
+                    }
+                }
+                catch {
+                    try {
+                        activeChild?.kill(sig);
+                    }
+                    catch {
+                        // ignore
+                    }
+                }
+            };
+            signalTree('SIGINT');
+            setTimeout(() => {
+                if (activeChild && activeChild.pid === pid && !activeChild.killed) {
+                    signalTree('SIGKILL');
+                }
+            }, 600);
         }
     };
     ws.on('message', async (raw) => {
@@ -80,6 +89,12 @@ export function attachTerminalSession(ws) {
         if (msg.type === 'kill') {
             killActive();
             send({ type: 'stderr', data: '^C\n' });
+            return;
+        }
+        if (msg.type === 'eof') {
+            if (activeChild && activeChild.stdin && !activeChild.stdin.destroyed) {
+                activeChild.stdin.end();
+            }
             return;
         }
         if (msg.type === 'stdin') {
@@ -178,6 +193,7 @@ export function attachTerminalSession(ws) {
         const enhancedPath = `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH || ''}`;
         const child = spawn(file, args, {
             cwd,
+            detached: process.platform !== 'win32',
             env: {
                 ...process.env,
                 PATH: enhancedPath,

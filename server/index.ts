@@ -255,7 +255,9 @@ app.get('/api/alerts/config', async (_req, res) => {
   const [config, socialCfg] = await Promise.all([loadAlertConfig(), loadConfig()]);
   res.json({
     config,
-    gmailConnected: Boolean(socialCfg.gmail?.accessToken),
+    gmailConnected: Boolean(
+      socialCfg.gmail?.accessToken || (socialCfg.gmail?.email && socialCfg.gmail?.appPassword)
+    ),
     gmailEmail: socialCfg.gmail?.email || '',
     history: getAlertHistory(50),
   });

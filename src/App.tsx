@@ -3500,17 +3500,77 @@ function SocialHubTab({
         </div>
       </div>
 
-      {/* Top Action Bar: Sign in with Google + Reset Session / Sign Out */}
+      {/* SIMPLIFIED 2-FIELD QUICK CONNECT CARD (Gmail + App Password — 30 Seconds, No Google Cloud Needed!) */}
+      {!gmail.connected && (
+        <form
+          onSubmit={handleSaveConfig}
+          className="bg-white p-5 rounded-xl border-2 border-orange-200 shadow-2xs space-y-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'vi'
+                  ? 'Kết Nối Nhanh Bằng Gmail & Mật Khẩu Ứng Dụng (Khuyên dùng — 30 giây)'
+                  : 'Quick Connect with Gmail & App Password (Recommended — 30 Seconds)'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {lang === 'vi'
+                  ? 'Không cần tạo Google Cloud Project, không bị hết hạn sau 7 ngày. Chỉ cần nhập Gmail và mật khẩu ứng dụng 16 ký tự.'
+                  : 'No Google Cloud setup needed and never expires after 7 days. Just enter your Gmail and 16-char Google App Password.'}
+              </p>
+            </div>
+            <a
+              href="https://myaccount.google.com/apppasswords"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#F26522] border border-orange-200 font-bold flex items-center gap-1 shrink-0"
+            >
+              <span>{lang === 'vi' ? 'Lấy App Password ↗' : 'Get App Password ↗'}</span>
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-5">
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                {lang === 'vi' ? 'Địa chỉ Gmail' : 'Gmail Address'}
+              </label>
+              <input
+                type="email"
+                required
+                value={gmailEmail}
+                onChange={(e) => setGmailEmail(e.target.value)}
+                placeholder="yourname@gmail.com"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-[#F26522]"
+              />
+            </div>
+            <div className="md:col-span-5">
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                {lang === 'vi' ? 'Mật khẩu ứng dụng Google (16 ký tự)' : 'Google App Password (16 chars)'}
+              </label>
+              <input
+                type="password"
+                required
+                value={gmailAppPassword}
+                onChange={(e) => setGmailAppPassword(e.target.value)}
+                placeholder="xxxx xxxx xxxx xxxx"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-slate-900 focus:outline-none focus:border-[#F26522]"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                className="w-full py-2 px-4 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white font-bold cursor-pointer"
+              >
+                {lang === 'vi' ? 'Kết Nối' : 'Connect'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Top Action Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={handleStartGoogleOAuth2}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-          >
-            <Mail className="w-4 h-4" />
-            <span>{lang === 'vi' ? 'Đăng nhập bằng Google' : 'Sign in with Google'}</span>
-          </button>
-
           <button
             onClick={() => handleOpenWeb('gmail')}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
@@ -3524,7 +3584,7 @@ function SocialHubTab({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Cấu hình nâng cao' : 'Advanced Setup'}</span>
+            <span>{lang === 'vi' ? 'Cấu hình nâng cao (Developer)' : 'Developer Setup (OAuth / Gemini)'}</span>
           </button>
         </div>
 
@@ -3537,38 +3597,33 @@ function SocialHubTab({
         </button>
       </div>
 
-      {/* OAuth 2.0 Configuration Panel */}
+      {/* Collapsible Developer-Only Panel (Google Cloud OAuth2 + Gemini AI Key) */}
       {configOpen && (
-        <form onSubmit={handleSaveConfig} className="p-5 rounded-xl bg-white border-2 border-orange-200 shadow-sm space-y-4">
+        <form onSubmit={handleSaveConfig} className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Google OAuth 2.0 Sign-In Setup</h3>
+              <h3 className="text-sm font-bold text-slate-900">
+                {lang === 'vi' ? 'Cấu hình nâng cao (Dành cho Developer)' : 'Developer Advanced Configuration'}
+              </h3>
               <p className="text-xs text-slate-500">
-                Connect using Google Cloud OAuth 2.0 Client ID/Secret (Full Authorization Flow) or paste an OAuth2 Bearer Access Token.
+                {lang === 'vi'
+                  ? 'Tùy chọn đăng nhập qua Google Cloud OAuth2 hoặc thêm Gemini API Key cho trợ lý AI.'
+                  : 'Optional Google Cloud OAuth2 sign-in and Gemini API Key for the AI Assistant.'}
               </p>
             </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => handleOpenWeb('google_console')}
-                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
-              >
-                Google Cloud Console ↗
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenWeb('oauth_playground')}
-                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
-              >
-                OAuth2 Playground ↗
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => handleOpenWeb('google_console')}
+              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+            >
+              Google Cloud Console ↗
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            {/* Option A: Standard OAuth2 Client ID + Secret */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {/* Google Cloud OAuth2 (Auto-detected Redirect URI) */}
             <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="font-bold text-[#F26522]">Option A: Google OAuth2 Client</div>
+              <div className="font-bold text-[#F26522]">Google Cloud OAuth2 (Optional)</div>
               <div>
                 <label className="text-[11px] text-slate-500 block mb-1">Google Client ID</label>
                 <input
@@ -3589,50 +3644,19 @@ function SocialHubTab({
                   className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-800"
                 />
               </div>
-              <div>
-                <label className="text-[11px] text-slate-500 block mb-1">Authorized Redirect URI</label>
-                <input
-                  type="text"
-                  value={redirectUri}
-                  onChange={(e) => setRedirectUri(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-600 font-mono text-[11px]"
-                />
+              <div className="text-[10px] text-slate-400 font-mono truncate">
+                Redirect URI: {`${window.location.origin}/api/social/gmail/oauth/callback`}
               </div>
+              <button
+                type="button"
+                onClick={handleStartGoogleOAuth2}
+                className="w-full py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
+              >
+                {lang === 'vi' ? 'Đăng nhập bằng Google OAuth2 ↗' : 'Sign in with Google OAuth2 ↗'}
+              </button>
             </div>
 
-            {/* Option B: Instant OAuth2 Bearer Token */}
-            <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="font-bold text-emerald-600">Option B: Direct OAuth2 Access Token</div>
-              <div>
-                <label className="text-[11px] text-slate-500 block mb-1">OAuth2 Bearer Access Token</label>
-                <input
-                  type="password"
-                  value={gmailAccessToken}
-                  onChange={(e) => setGmailAccessToken(e.target.value)}
-                  placeholder="ya29.a0..."
-                  className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-800"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-slate-500 block mb-1">Or Gmail Address + App Password</label>
-                <input
-                  type="email"
-                  value={gmailEmail}
-                  onChange={(e) => setGmailEmail(e.target.value)}
-                  placeholder="your.email@gmail.com"
-                  className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-800 mb-1.5"
-                />
-                <input
-                  type="password"
-                  value={gmailAppPassword}
-                  onChange={(e) => setGmailAppPassword(e.target.value)}
-                  placeholder="16-char App Password (Optional)"
-                  className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-800"
-                />
-              </div>
-            </div>
-
-            {/* Gemini AI Agent Key */}
+            {/* Gemini AI Key */}
             <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="font-bold text-slate-800">Gemini AI Key (Optional)</div>
@@ -3645,22 +3669,12 @@ function SocialHubTab({
                   className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-800"
                 />
               </div>
-
-              <div className="space-y-2 pt-3 border-t border-slate-200">
-                <button
-                  type="submit"
-                  className="w-full py-2 rounded-lg bg-[#1B2537] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  Save Credentials
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStartGoogleOAuth2}
-                  className="w-full py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  Launch Google OAuth2 Popup ↗
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full py-2 rounded-lg bg-[#1B2537] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+              >
+                {lang === 'vi' ? 'Lưu Cấu Hình' : 'Save Settings'}
+              </button>
             </div>
           </div>
         </form>

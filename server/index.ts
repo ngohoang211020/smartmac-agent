@@ -76,6 +76,7 @@ import {
   broadcastCommandToNodes,
 } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
+import { attachTerminalSession } from './services/terminal.js';
 import {
   strictLocalOriginGuard,
   adminPinAuthGuard,
@@ -86,6 +87,7 @@ import {
   recordAuditEvent,
   getAuditLogs,
   clearAuditLogs,
+  isWsAuthorized,
 } from './security.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -742,11 +744,50 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-// --- HTTP & WEBSOCKET SERVER FOR REAL-TIME TELEMETRY ---
+// --- HTTP & WEBSOCKET SERVER FOR REAL-TIME TELEMETRY & WEB TERMINAL ---
 let currentPort = Number(process.env.PORT) || 4000;
 const HOST = process.env.HOST || '127.0.0.1';
 const server = createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true });
+const terminalWss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+  const origin = req.headers.origin;
+  if (origin && process.env.HOST !== '0.0.0.0' && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+    recordAuditEvent('security', 'ws_origin_blocked', origin, 'blocked', url.pathname);
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  if (url.pathname === '/ws') {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+    return;
+  }
+
+  if (url.pathname === '/ws/terminal') {
+    const token = url.searchParams.get('token') || '';
+    if (!isWsAuthorized(token)) {
+      recordAuditEvent('terminal', 'ws_unauthorized', '/ws/terminal', 'blocked', 'Admin PIN required');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    terminalWss.handleUpgrade(req, socket, head, (ws) => {
+      terminalWss.emit('connection', ws, req);
+    });
+    return;
+  }
+
+  socket.destroy();
+});
+
+terminalWss.on('connection', (ws) => {
+  attachTerminalSession(ws);
+});
 
 const clients = new Set<WebSocket>();
 

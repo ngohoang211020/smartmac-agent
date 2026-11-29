@@ -11,6 +11,7 @@ export const translations = {
     gmailFacebook: 'Gmail OAuth2',
     vpsManager: 'VPS & Remote SSH',
     dockerManager: 'Docker & Compose',
+    webTerminal: 'Web Terminal',
     securityCenter: 'Security & Audit',
     clusterOrchestrator: 'Multi-VM Cluster',
     mediaStudio: 'Capture & Record Studio',
@@ -37,6 +38,7 @@ export const translations = {
     tabTitles: {
       overview: 'DevOps System Telemetry',
       docker: 'Docker Compose, Containers & Images',
+      terminal: 'Interactive DevOps Web Terminal',
       cluster: 'Multi-VM Cluster Orchestrator',
       vps: 'VPS & Remote SSH Manager',
       security: 'Security Center & Audit Trail',
@@ -191,6 +193,7 @@ export const translations = {
     gmailFacebook: 'Gmail OAuth2',
     vpsManager: 'VPS & Remote SSH',
     dockerManager: 'Docker & Compose',
+    webTerminal: 'Web Terminal',
     securityCenter: 'Bảo mật & Nhật ký',
     clusterOrchestrator: 'Cụm Máy Chủ VM',
     mediaStudio: 'Chụp & Quay Màn Hình',
@@ -217,6 +220,7 @@ export const translations = {
     tabTitles: {
       overview: 'Tổng Quan Hệ Thống & DevOps',
       docker: 'Quản Lý Docker Compose, Containers & Images',
+      terminal: 'Web Terminal Trực Tiếp (Interactive Shell)',
       cluster: 'Điều Phối Cụm Máy Chủ Multi-VM',
       vps: 'Quản Lý Máy Chủ VPS & Remote SSH',
       security: 'Trung Tâm Bảo Mật & Nhật Ký Audit',

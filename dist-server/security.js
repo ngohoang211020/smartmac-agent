@@ -117,6 +117,11 @@ export function revokeAllSessions() {
     recordAuditEvent('security', 'revoke_all_sessions', 'sessions', 'ok', `Revoked ${count} active session(s)`);
     return { ok: true, revoked: count };
 }
+export function isWsAuthorized(token) {
+    if (!secState.pinHash)
+        return true;
+    return isValidSession(token);
+}
 export function getSecurityStatus(clientToken) {
     pruneExpiredSessions();
     const pinEnabled = Boolean(secState.pinHash);

@@ -53,6 +53,7 @@ import {
 import { Lang, translations } from './i18n';
 import { DockerComposePage } from './components/DockerComposePage';
 import { SecurityAuditPage } from './components/SecurityAuditPage';
+import { WebTerminalPage } from './components/WebTerminalPage';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -132,7 +133,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'docker' | 'cluster' | 'vps' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
+type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -475,6 +476,13 @@ export default function App() {
                   icon={<Box className="w-4 h-4" />}
                   label={t.dockerManager}
                   badge="COMPOSE"
+                />
+                <CleanNavItem
+                  active={activeTab === 'terminal'}
+                  onClick={() => setActiveTab('terminal')}
+                  icon={<Terminal className="w-4 h-4" />}
+                  label={t.webTerminal}
+                  badge="LIVE"
                 />
                 <CleanNavItem
                   active={activeTab === 'cluster'}
@@ -1111,6 +1119,13 @@ export default function App() {
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
+                  onClick={() => setActiveTab('terminal')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
+                >
+                  <Terminal className="w-3 h-3 text-[#F26522]" />
+                  <span>Terminal</span>
+                </button>
+                <button
                   onClick={() => setActiveTab('docker')}
                   className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
                 >
@@ -1145,6 +1160,9 @@ export default function App() {
                   clusterNodes={clusterNodes}
                   onToast={showToast}
                 />
+              )}
+              {activeTab === 'terminal' && (
+                <WebTerminalPage lang={lang} activeNodeId={activeNodeId} />
               )}
               {activeTab === 'security' && (
                 <SecurityAuditPage

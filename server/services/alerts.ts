@@ -93,29 +93,151 @@ async function resolveRecipient(cfg: AlertRuleConfig): Promise<string> {
   return socialCfg.gmail?.email || '';
 }
 
+function escapeHtml(s: string): string {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildRichAlertHtml(params: {
+  severity: 'critical' | 'warning' | 'info';
+  rule: string;
+  hostname: string;
+  headline: string;
+  details: Array<{ label: string; value: string }>;
+  cpuLoad?: number;
+  ramPercent?: number;
+  diskPercent?: number;
+  quickTip?: string;
+}): string {
+  const palette =
+    params.severity === 'critical'
+      ? { badgeBg: '#FEE2E2', badgeText: '#B91C1C', accent: '#EF4444', label: 'CRITICAL ALERT' }
+      : params.severity === 'warning'
+      ? { badgeBg: '#FEF3C7', badgeText: '#B45309', accent: '#F59E0B', label: 'WARNING ALERT' }
+      : { badgeBg: '#E0F2FE', badgeText: '#0369A1', accent: '#0EA5E9', label: 'MONITORING TEST' };
+
+  const rowsHtml = params.details
+    .map(
+      (d) => `
+      <tr>
+        <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-size:12px;font-weight:700;width:34%;text-transform:uppercase;">${escapeHtml(d.label)}</td>
+        <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(d.value)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const metricsHtml =
+    typeof params.cpuLoad === 'number'
+      ? `
+      <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;border-collapse:separate;border-spacing:8px 0;">
+        <tr>
+          <td style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;text-align:center;">
+            <div style="font-size:10px;font-weight:700;color:#64748B;text-transform:uppercase;">CPU Load</div>
+            <div style="font-size:18px;font-weight:800;color:#0F172A;margin-top:4px;">${params.cpuLoad}%</div>
+          </td>
+          <td style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;text-align:center;">
+            <div style="font-size:10px;font-weight:700;color:#64748B;text-transform:uppercase;">RAM Usage</div>
+            <div style="font-size:18px;font-weight:800;color:#4338CA;margin-top:4px;">${params.ramPercent ?? 0}%</div>
+          </td>
+          <td style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;text-align:center;">
+            <div style="font-size:10px;font-weight:700;color:#64748B;text-transform:uppercase;">Disk Used</div>
+            <div style="font-size:18px;font-weight:800;color:#F26522;margin-top:4px;">${params.diskPercent ?? 0}%</div>
+          </td>
+        </tr>
+      </table>`
+      : '';
+
+  const tipHtml = params.quickTip
+    ? `
+      <div style="margin-top:18px;padding:12px 14px;background:#0F172A;border-radius:10px;color:#E2E8F0;font-size:12px;">
+        <div style="font-size:10px;font-weight:700;color:#FB923C;text-transform:uppercase;margin-bottom:4px;">Recommended Quick Action</div>
+        <code style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#6EE7B7;">${escapeHtml(params.quickTip)}</code>
+      </div>`
+    : '';
+
+  return `<!doctype html>
+<html>
+<body style="margin:0;padding:24px;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 6px 24px rgba(15,23,42,0.06);">
+    <tr>
+      <td style="background:#1B2537;padding:20px 24px;border-bottom:4px solid ${palette.accent};">
+        <table width="100%" cellpadding="0" cellspacing="0">
+          <tr>
+            <td>
+              <span style="font-size:18px;font-weight:900;color:#FFFFFF;letter-spacing:-0.3px;">Smart<span style="color:#F26522;">Mac</span></span>
+              <span style="font-size:10px;font-weight:700;color:#94A3B8;margin-left:8px;text-transform:uppercase;">DevOps Alerting</span>
+            </td>
+            <td align="right">
+              <span style="display:inline-block;padding:5px 10px;border-radius:999px;background:${palette.badgeBg};color:${palette.badgeText};font-size:11px;font-weight:800;">${palette.label}</span>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:24px;">
+        <div style="font-size:12px;font-weight:700;color:#F26522;text-transform:uppercase;letter-spacing:0.4px;">${escapeHtml(params.rule)}</div>
+        <h2 style="margin:6px 0 14px 0;font-size:18px;line-height:1.4;color:#0F172A;">${escapeHtml(params.headline)}</h2>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E2E8F0;border-radius:10px;overflow:hidden;border-collapse:collapse;">
+          ${rowsHtml}
+        </table>
+        ${metricsHtml}
+        ${tipHtml}
+      </td>
+    </tr>
+    <tr>
+      <td style="background:#F8FAFC;padding:14px 24px;border-top:1px solid #E2E8F0;font-size:11px;color:#64748B;text-align:center;">
+        Sent automatically by <strong>SmartMac DevOps Monitor</strong> • Host: ${escapeHtml(params.hostname)} • ${escapeHtml(new Date().toLocaleString())}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export async function sendTestAlertEmail(recipientOverride?: string): Promise<{ ok: boolean; message: string }> {
   const cfg = await loadAlertConfig();
   const to = (recipientOverride || '').trim() || (await resolveRecipient(cfg));
   if (!to) {
     return {
       ok: false,
-      message: 'Please connect Gmail OAuth2 or enter a recipient email address first.',
+      message: 'Please connect Gmail or enter a recipient email address first.',
     };
   }
   const snap = await getSystemSnapshot();
-  const subject = `[SmartMac Alert Test] Monitoring active on ${snap.hostname}`;
+  const mainDisk = snap.disks[0];
+  const subject = `[SmartMac Test] Monitoring Active on ${snap.hostname}`;
   const body = [
     `SmartMac DevOps Alerting Test`,
-    `--------------------------------`,
     `Host: ${snap.hostname}`,
-    `CPU Load: ${snap.cpu.currentLoad}% (Alert > ${cfg.cpuThreshold}%)`,
-    `RAM Usage: ${snap.memory.usagePercent}% (Alert > ${cfg.ramThreshold}%)`,
+    `CPU Load: ${snap.cpu.currentLoad}% (Threshold: ${cfg.cpuThreshold}%)`,
+    `RAM Usage: ${snap.memory.usagePercent}% (Threshold: ${cfg.ramThreshold}%)`,
     `Docker Down Alert: ${cfg.alertOnDockerDown ? 'ON' : 'OFF'}`,
     `VM Offline Alert: ${cfg.alertOnVmOffline ? 'ON' : 'OFF'}`,
-    `Time: ${new Date().toLocaleString()}`,
   ].join('\n');
 
-  const res = await sendGmailMessage(to, subject, body);
+  const html = buildRichAlertHtml({
+    severity: 'info',
+    rule: 'Gmail Alert Channel Verification',
+    hostname: snap.hostname,
+    headline: `SmartMac monitoring is connected and active on ${snap.hostname}`,
+    details: [
+      { label: 'Host', value: snap.hostname },
+      { label: 'Thresholds', value: `CPU ≥ ${cfg.cpuThreshold}% • RAM ≥ ${cfg.ramThreshold}% • Disk ≥ ${cfg.diskThreshold}%` },
+      { label: 'Docker Watch', value: cfg.alertOnDockerDown ? (cfg.watchedContainers.length ? cfg.watchedContainers.join(', ') : 'All containers') : 'Disabled' },
+      { label: 'VM Offline Alert', value: cfg.alertOnVmOffline ? 'Enabled' : 'Disabled' },
+      { label: 'Cooldown', value: `${cfg.cooldownMinutes} minute(s)` },
+    ],
+    cpuLoad: snap.cpu.currentLoad,
+    ramPercent: snap.memory.usagePercent,
+    diskPercent: mainDisk?.usePercent ?? 0,
+    quickTip: 'Open http://127.0.0.1:4545 → Kết nối & Bảo mật → Cảnh báo Gmail to customize rules.',
+  });
+
+  const res = await sendGmailMessage(to, subject, body, html);
   recordAlert({
     rule: 'test_alert',
     severity: 'info',
@@ -136,17 +258,38 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
     return { checkedAt, triggered: [] };
   }
 
-  const findings: Array<{ key: string; rule: string; severity: 'critical' | 'warning'; message: string }> = [];
+  const findings: Array<{
+    key: string;
+    rule: string;
+    severity: 'critical' | 'warning';
+    message: string;
+    target: string;
+    statusDetail: string;
+    quickTip?: string;
+  }> = [];
+
+  let hostName = 'Local Host';
+  let latestCpu: number | undefined;
+  let latestRam: number | undefined;
+  let latestDisk: number | undefined;
 
   // 1. Hardware thresholds (CPU, RAM, Disk)
   try {
     const snap = await getSystemSnapshot();
+    hostName = snap.hostname;
+    latestCpu = snap.cpu.currentLoad;
+    latestRam = snap.memory.usagePercent;
+    latestDisk = snap.disks[0]?.usePercent ?? 0;
+
     if (snap.cpu.currentLoad >= cfg.cpuThreshold) {
       findings.push({
         key: 'cpu_high',
         rule: `CPU >= ${cfg.cpuThreshold}%`,
         severity: 'warning',
+        target: snap.hostname,
+        statusDetail: `${snap.cpu.currentLoad}% (limit ${cfg.cpuThreshold}%)`,
         message: `${snap.hostname}: CPU load is ${snap.cpu.currentLoad}% (threshold ${cfg.cpuThreshold}%)`,
+        quickTip: 'Open SmartMac → Ứng dụng & Tiến trình to inspect top CPU processes.',
       });
     }
     if (snap.memory.usagePercent >= cfg.ramThreshold) {
@@ -154,7 +297,10 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
         key: 'ram_high',
         rule: `RAM >= ${cfg.ramThreshold}%`,
         severity: 'warning',
+        target: snap.hostname,
+        statusDetail: `${snap.memory.usagePercent}% (limit ${cfg.ramThreshold}%)`,
         message: `${snap.hostname}: RAM usage is ${snap.memory.usagePercent}% (threshold ${cfg.ramThreshold}%)`,
+        quickTip: 'Check Docker Live Metrics or Applications to free memory.',
       });
     }
     const mainDisk = snap.disks[0];
@@ -163,7 +309,10 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
         key: 'disk_high',
         rule: `Disk >= ${cfg.diskThreshold}%`,
         severity: 'critical',
+        target: mainDisk.mount,
+        statusDetail: `${mainDisk.usePercent}% full (limit ${cfg.diskThreshold}%)`,
         message: `${snap.hostname}: Disk (${mainDisk.mount}) is ${mainDisk.usePercent}% full (threshold ${cfg.diskThreshold}%)`,
+        quickTip: 'Open SmartMac → Docker & Compose → Images → Prune Unused Images to reclaim space.',
       });
     }
   } catch {
@@ -184,7 +333,10 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
               key: `docker_down:${c.name}`,
               rule: 'Docker Container Down',
               severity: 'critical',
+              target: `${c.name} (${c.image})`,
+              statusDetail: `${c.state.toUpperCase()} — ${c.status}`,
               message: `Docker container "${c.name}" (${c.image}) is ${c.state.toUpperCase()} (${c.status})`,
+              quickTip: `docker start ${c.name} && docker logs --tail 50 ${c.name}`,
             });
           }
         }
@@ -204,7 +356,10 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
             key: `vm_offline:${node.nodeId}`,
             rule: 'VM Node Offline',
             severity: 'critical',
+            target: `${node.name} (${node.url})`,
+            statusDetail: node.error || 'Unreachable',
             message: `Remote VM "${node.name}" (${node.url}) is OFFLINE: ${node.error || 'Unreachable'}`,
+            quickTip: `Check SSH connectivity or restart smartmac-agent container on ${node.name}.`,
           });
         }
       }
@@ -225,9 +380,25 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
     let emailSent = false;
     let emailError: string | undefined;
     if (recipient) {
-      const subject = `[SmartMac ${item.severity.toUpperCase()}] ${item.rule}`;
+      const subject = `[SmartMac ${item.severity.toUpperCase()}] ${item.rule} — ${item.target}`;
       const body = `${item.message}\n\nChecked at: ${new Date().toLocaleString()}\nRule: ${item.rule}`;
-      const res = await sendGmailMessage(recipient, subject, body);
+      const html = buildRichAlertHtml({
+        severity: item.severity,
+        rule: item.rule,
+        hostname: hostName,
+        headline: item.message,
+        details: [
+          { label: 'Host', value: hostName },
+          { label: 'Target', value: item.target },
+          { label: 'Status', value: item.statusDetail },
+          { label: 'Detected At', value: new Date().toLocaleString() },
+        ],
+        cpuLoad: latestCpu,
+        ramPercent: latestRam,
+        diskPercent: latestDisk,
+        quickTip: item.quickTip,
+      });
+      const res = await sendGmailMessage(recipient, subject, body, html);
       emailSent = res.ok;
       if (!res.ok) emailError = res.message;
     } else {

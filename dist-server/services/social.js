@@ -338,17 +338,19 @@ export async function fetchUnreadGmail3Days(limit = 15) {
         error: data.error,
     };
 }
-export async function sendGmailMessage(to, subject, body) {
+export async function sendGmailMessage(to, subject, body, html) {
     const cfg = await loadConfig();
     const gmail = cfg.gmail;
+    // Encode non-ASCII subjects cleanly for Gmail UTF-8 headers
+    const encodedSubject = `=?UTF-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`;
     const rawMessage = [
         `To: ${to}`,
-        'Content-Type: text/plain; charset=utf-8',
+        `Content-Type: ${html ? 'text/html' : 'text/plain'}; charset=utf-8`,
         'MIME-Version: 1.0',
-        `Subject: ${subject}`,
+        `Subject: ${encodedSubject}`,
         '',
-        body,
-    ].join('\n');
+        html || body,
+    ].join('\r\n');
     const encoded = Buffer.from(rawMessage)
         .toString('base64')
         .replace(/\+/g, '-')
@@ -387,6 +389,7 @@ export async function sendGmailMessage(to, subject, body) {
                 to,
                 subject,
                 text: body,
+                ...(html ? { html } : {}),
             });
             return { ok: true, message: `Email sent to ${to}` };
         }

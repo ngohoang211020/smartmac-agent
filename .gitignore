@@ -10,3 +10,4 @@ smartmac-data/
 .env
 .DS_Store
 *.log
+.local-alerts.json

@@ -3456,7 +3456,51 @@ function SocialHubTab({
 
   return (
     <div className="space-y-5">
-      {/* Top Action Bar: Sign in with Google OAuth2 + Reset Session / Sign Out */}
+      {/* Clear Purpose Explanation Card (Why connect Gmail in SmartMac?) */}
+      <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-4 space-y-2.5 text-xs">
+        <div className="font-extrabold text-sky-950 flex items-center gap-2">
+          <Mail className="w-4 h-4 text-[#F26522]" />
+          <span>
+            {lang === 'vi'
+              ? 'Kết nối Gmail trong SmartMac dùng để làm gì?'
+              : 'Why connect Gmail to SmartMac?'}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-slate-600">
+          <div className="bg-white p-3 rounded-lg border border-sky-100">
+            <div className="font-bold text-slate-900">
+              {lang === 'vi' ? '1. Gửi cảnh báo sự cố tự động' : '1. Automated System Alerts'}
+            </div>
+            <p className="mt-0.5">
+              {lang === 'vi'
+                ? 'Tự gửi email báo ngay cho bạn khi CPU/RAM/Ổ đĩa quá tải, Docker container bị dừng, hoặc máy chủ VM bị mất kết nối.'
+                : 'Automatically emails you when CPU/RAM/Disk spikes, a Docker container stops, or a remote VM goes offline.'}
+            </p>
+          </div>
+          <div className="bg-white p-3 rounded-lg border border-sky-100">
+            <div className="font-bold text-slate-900">
+              {lang === 'vi' ? '2. Xem nhanh mail chưa đọc (3 ngày)' : '2. Quick Unread Inbox (3 Days)'}
+            </div>
+            <p className="mt-0.5">
+              {lang === 'vi'
+                ? 'Hiển thị thông báo email chưa đọc ngay trên chuông 🔔 góc trên cùng, bấm vào mở thẳng Gmail.'
+                : 'Shows recent unread emails right on the top 🔔 bell icon — click any email to jump straight to Gmail.'}
+            </p>
+          </div>
+          <div className="bg-white p-3 rounded-lg border border-sky-100">
+            <div className="font-bold text-slate-900">
+              {lang === 'vi' ? '3. Đăng nhập Google an toàn' : '3. Safe Google Sign-In'}
+            </div>
+            <p className="mt-0.5">
+              {lang === 'vi'
+                ? 'Xác thực trực tiếp qua Google chính chủ. SmartMac không bao giờ lưu mật khẩu Gmail của bạn và bạn có thể đăng xuất bất cứ lúc nào.'
+                : 'Authenticates directly with Google. SmartMac never stores your Gmail password and you can sign out anytime.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Top Action Bar: Sign in with Google + Reset Session / Sign Out */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
@@ -3464,7 +3508,7 @@ function SocialHubTab({
             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition cursor-pointer"
           >
             <Mail className="w-4 h-4" />
-            <span>Sign in with Google OAuth 2.0</span>
+            <span>{lang === 'vi' ? 'Đăng nhập bằng Google' : 'Sign in with Google'}</span>
           </button>
 
           <button
@@ -3480,7 +3524,7 @@ function SocialHubTab({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>OAuth 2.0 Credentials</span>
+            <span>{lang === 'vi' ? 'Cấu hình nâng cao' : 'Advanced Setup'}</span>
           </button>
         </div>
 
@@ -3489,7 +3533,7 @@ function SocialHubTab({
           className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Reset Session & Sign Out</span>
+          <span>{lang === 'vi' ? 'Đăng xuất Gmail' : 'Sign Out Gmail'}</span>
         </button>
       </div>
 

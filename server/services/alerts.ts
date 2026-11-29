@@ -1,7 +1,8 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { getSystemSnapshot } from './system.js';
-import { listLocalDockerContainers, pollAllClusterNodes } from './cluster.js';
+import { getTopProcesses } from './processes.js';
+import { listLocalDockerContainers, getLocalDockerLogs, pollAllClusterNodes } from './cluster.js';
 import { loadConfig, sendGmailMessage } from './social.js';
 import { recordAuditEvent } from '../security.js';
 
@@ -101,6 +102,37 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function diagnoseDockerRootCause(status: string, logLines: string[]): string {
+  const joined = logLines.join('\n');
+  const firstErrLine = logLines
+    .slice()
+    .reverse()
+    .find((l) => /(fatal|error|exception|panic|oom|killed|eaddrinuse|econnrefused|denied|cannot)/i.test(l));
+
+  if (/Exited\s*\(137\)/i.test(status) || /out of memory|oomkilled/i.test(joined)) {
+    return 'Exit 137 (SIGKILL / OOM): Container was forcefully killed (either exceeded its RAM limit or was killed by OS/Docker Desktop). Consider increasing memory limit or checking recent logs.';
+  }
+  if (/Exited\s*\(143\)/i.test(status)) {
+    return 'Exit 143 (SIGTERM): Container received a graceful stop signal (manual stop, docker compose down, or host restart).';
+  }
+  if (/Exited\s*\(0\)/i.test(status)) {
+    return 'Exit 0 (Clean Exit): The container main process exited normally without a crash code.';
+  }
+  if (/eaddrinuse|address already in use/i.test(joined)) {
+    return `Port Conflict: Another service is already listening on the required port.${firstErrLine ? ` Log: "${firstErrLine.slice(0, 140)}"` : ''}`;
+  }
+  if (/econnrefused|connection refused/i.test(joined)) {
+    return `Dependency Unreachable: Container failed to connect to a required database/service.${firstErrLine ? ` Log: "${firstErrLine.slice(0, 140)}"` : ''}`;
+  }
+  if (/permission denied|eacces/i.test(joined)) {
+    return `Permission Error: Missing read/write permissions on mounted volume or config.${firstErrLine ? ` Log: "${firstErrLine.slice(0, 140)}"` : ''}`;
+  }
+  if (firstErrLine) {
+    return `Application Error Detected: "${firstErrLine.slice(0, 180)}"`;
+  }
+  return `Container stopped with status "${status}". Review the recent logs below for startup or runtime errors.`;
+}
+
 function buildRichAlertHtml(params: {
   severity: 'critical' | 'warning' | 'info';
   rule: string;
@@ -110,6 +142,8 @@ function buildRichAlertHtml(params: {
   cpuLoad?: number;
   ramPercent?: number;
   diskPercent?: number;
+  rootCause?: string;
+  recentLogs?: string;
   quickTip?: string;
 }): string {
   const palette =
@@ -150,9 +184,25 @@ function buildRichAlertHtml(params: {
       </table>`
       : '';
 
+  const rootCauseHtml = params.rootCause
+    ? `
+      <div style="margin-top:16px;padding:12px 14px;background:#FFF7ED;border:1px solid #FED7AA;border-left:4px solid #F26522;border-radius:10px;font-size:12px;color:#7C2D12;">
+        <div style="font-size:10px;font-weight:800;color:#C2410C;text-transform:uppercase;margin-bottom:4px;">Probable Root Cause</div>
+        <div style="line-height:1.5;">${escapeHtml(params.rootCause)}</div>
+      </div>`
+    : '';
+
+  const logsHtml = params.recentLogs
+    ? `
+      <div style="margin-top:14px;">
+        <div style="font-size:10px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:6px;">Recent Logs / Diagnostics (Tail)</div>
+        <pre style="margin:0;padding:12px 14px;background:#0B1120;border:1px solid #1E293B;border-radius:10px;color:#A7F3D0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;overflow-x:auto;">${escapeHtml(params.recentLogs.slice(-2400))}</pre>
+      </div>`
+    : '';
+
   const tipHtml = params.quickTip
     ? `
-      <div style="margin-top:18px;padding:12px 14px;background:#0F172A;border-radius:10px;color:#E2E8F0;font-size:12px;">
+      <div style="margin-top:16px;padding:12px 14px;background:#0F172A;border-radius:10px;color:#E2E8F0;font-size:12px;">
         <div style="font-size:10px;font-weight:700;color:#FB923C;text-transform:uppercase;margin-bottom:4px;">Recommended Quick Action</div>
         <code style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#6EE7B7;">${escapeHtml(params.quickTip)}</code>
       </div>`
@@ -185,6 +235,8 @@ function buildRichAlertHtml(params: {
           ${rowsHtml}
         </table>
         ${metricsHtml}
+        ${rootCauseHtml}
+        ${logsHtml}
         ${tipHtml}
       </td>
     </tr>
@@ -265,6 +317,8 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
     message: string;
     target: string;
     statusDetail: string;
+    rootCause?: string;
+    recentLogs?: string;
     quickTip?: string;
   }> = [];
 
@@ -281,27 +335,44 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
     latestRam = snap.memory.usagePercent;
     latestDisk = snap.disks[0]?.usePercent ?? 0;
 
-    if (snap.cpu.currentLoad >= cfg.cpuThreshold) {
-      findings.push({
-        key: 'cpu_high',
-        rule: `CPU >= ${cfg.cpuThreshold}%`,
-        severity: 'warning',
-        target: snap.hostname,
-        statusDetail: `${snap.cpu.currentLoad}% (limit ${cfg.cpuThreshold}%)`,
-        message: `${snap.hostname}: CPU load is ${snap.cpu.currentLoad}% (threshold ${cfg.cpuThreshold}%)`,
-        quickTip: 'Open SmartMac → Ứng dụng & Tiến trình to inspect top CPU processes.',
-      });
-    }
-    if (snap.memory.usagePercent >= cfg.ramThreshold) {
-      findings.push({
-        key: 'ram_high',
-        rule: `RAM >= ${cfg.ramThreshold}%`,
-        severity: 'warning',
-        target: snap.hostname,
-        statusDetail: `${snap.memory.usagePercent}% (limit ${cfg.ramThreshold}%)`,
-        message: `${snap.hostname}: RAM usage is ${snap.memory.usagePercent}% (threshold ${cfg.ramThreshold}%)`,
-        quickTip: 'Check Docker Live Metrics or Applications to free memory.',
-      });
+    if (snap.cpu.currentLoad >= cfg.cpuThreshold || snap.memory.usagePercent >= cfg.ramThreshold) {
+      const topProcs = await getTopProcesses(5).catch(() => ({ list: [] as any[] }));
+      const procSummary = (topProcs.list || [])
+        .slice(0, 5)
+        .map((p: any) => `PID ${p.pid} | ${p.name} | CPU ${p.cpu}% | MEM ${p.mem}%`)
+        .join('\n');
+      const topOne = topProcs.list?.[0];
+
+      if (snap.cpu.currentLoad >= cfg.cpuThreshold) {
+        findings.push({
+          key: 'cpu_high',
+          rule: `CPU >= ${cfg.cpuThreshold}%`,
+          severity: 'warning',
+          target: snap.hostname,
+          statusDetail: `${snap.cpu.currentLoad}% (limit ${cfg.cpuThreshold}%)`,
+          message: `${snap.hostname}: CPU load is ${snap.cpu.currentLoad}% (threshold ${cfg.cpuThreshold}%)`,
+          rootCause: topOne
+            ? `Top CPU consumer: "${topOne.name}" (PID ${topOne.pid}) using ${topOne.cpu}% CPU.`
+            : 'High CPU utilization detected across active processes.',
+          recentLogs: procSummary || undefined,
+          quickTip: 'Open SmartMac → Ứng dụng & Tiến trình to inspect or terminate runaway processes.',
+        });
+      }
+      if (snap.memory.usagePercent >= cfg.ramThreshold) {
+        findings.push({
+          key: 'ram_high',
+          rule: `RAM >= ${cfg.ramThreshold}%`,
+          severity: 'warning',
+          target: snap.hostname,
+          statusDetail: `${snap.memory.usagePercent}% (limit ${cfg.ramThreshold}%)`,
+          message: `${snap.hostname}: RAM usage is ${snap.memory.usagePercent}% (threshold ${cfg.ramThreshold}%)`,
+          rootCause: topOne
+            ? `Heavy memory pressure. Top active process: "${topOne.name}" (${topOne.mem}% RAM).`
+            : 'System memory usage exceeded threshold.',
+          recentLogs: procSummary || undefined,
+          quickTip: 'Check Docker Live Metrics or Applications to free memory.',
+        });
+      }
     }
     const mainDisk = snap.disks[0];
     if (mainDisk && mainDisk.usePercent >= cfg.diskThreshold) {
@@ -312,6 +383,7 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
         target: mainDisk.mount,
         statusDetail: `${mainDisk.usePercent}% full (limit ${cfg.diskThreshold}%)`,
         message: `${snap.hostname}: Disk (${mainDisk.mount}) is ${mainDisk.usePercent}% full (threshold ${cfg.diskThreshold}%)`,
+        rootCause: `Primary volume "${mainDisk.mount}" has very little free space remaining (often caused by old Docker images, container logs, or build caches).`,
         quickTip: 'Open SmartMac → Docker & Compose → Images → Prune Unused Images to reclaim space.',
       });
     }
@@ -319,7 +391,7 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
     // ignore
   }
 
-  // 2. Docker Containers Down
+  // 2. Docker Containers Down (with live tail logs + root cause analysis!)
   if (cfg.alertOnDockerDown) {
     try {
       const docker = await listLocalDockerContainers();
@@ -329,6 +401,12 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
             if (cfg.watchedContainers.length > 0 && !cfg.watchedContainers.includes(c.name)) {
               continue;
             }
+            const logRes = await getLocalDockerLogs(c.id, { tail: 20, timestamps: false }).catch(() => ({
+              ok: false,
+              lines: [] as string[],
+              raw: '',
+            }));
+            const rootCause = diagnoseDockerRootCause(c.status, logRes.lines);
             findings.push({
               key: `docker_down:${c.name}`,
               rule: 'Docker Container Down',
@@ -336,6 +414,8 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
               target: `${c.name} (${c.image})`,
               statusDetail: `${c.state.toUpperCase()} — ${c.status}`,
               message: `Docker container "${c.name}" (${c.image}) is ${c.state.toUpperCase()} (${c.status})`,
+              rootCause,
+              recentLogs: logRes.lines.length > 0 ? logRes.lines.join('\n') : '(No container logs captured)',
               quickTip: `docker start ${c.name} && docker logs --tail 50 ${c.name}`,
             });
           }
@@ -396,6 +476,8 @@ export async function evaluateAlertRules(forceSend = false): Promise<{
         cpuLoad: latestCpu,
         ramPercent: latestRam,
         diskPercent: latestDisk,
+        rootCause: item.rootCause,
+        recentLogs: item.recentLogs,
         quickTip: item.quickTip,
       });
       const res = await sendGmailMessage(recipient, subject, body, html);

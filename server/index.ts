@@ -560,17 +560,19 @@ app.post('/api/social/gmail/reset', async (_req, res) => {
   }
 });
 
-app.get('/api/social/gmail/oauth/url', async (_req, res) => {
-  const result = await getGmailOAuthUrl();
+app.get('/api/social/gmail/oauth/url', async (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const result = await getGmailOAuthUrl(origin);
   res.json(result);
 });
 
 app.get('/api/social/gmail/oauth/callback', async (req, res) => {
   const code = String(req.query.code || '');
+  const origin = `${req.protocol}://${req.get('host')}`;
   if (!code) {
     return res.status(400).send('Missing OAuth2 code parameter.');
   }
-  const result = await handleGmailOAuthCallback(code);
+  const result = await handleGmailOAuthCallback(code, origin);
   if (result.ok) {
     res.send(`
       <!doctype html>

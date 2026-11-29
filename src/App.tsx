@@ -3413,17 +3413,19 @@ function SocialHubTab({
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    const dynamicRedirect = `${window.location.origin}/api/social/gmail/oauth/callback`;
+    const cleanAppPwd = gmailAppPassword.replace(/\s+/g, '');
     const payload: any = {
       gmail: {
-        email: gmailEmail,
-        clientId,
-        redirectUri,
+        email: gmailEmail.trim(),
+        clientId: clientId.trim(),
+        redirectUri: dynamicRedirect,
       },
     };
-    if (clientSecret) payload.gmail.clientSecret = clientSecret;
-    if (gmailAccessToken) payload.gmail.accessToken = gmailAccessToken;
-    if (gmailAppPassword) payload.gmail.appPassword = gmailAppPassword;
-    if (geminiApiKey) payload.geminiApiKey = geminiApiKey;
+    if (clientSecret) payload.gmail.clientSecret = clientSecret.trim();
+    if (gmailAccessToken) payload.gmail.accessToken = gmailAccessToken.trim();
+    if (cleanAppPwd) payload.gmail.appPassword = cleanAppPwd;
+    if (geminiApiKey) payload.geminiApiKey = geminiApiKey.trim();
 
     const res = await fetch('/api/social/config', {
       method: 'POST',
@@ -3432,8 +3434,20 @@ function SocialHubTab({
     });
     const data = await res.json();
     if (data.ok) {
-      onToast('Saved OAuth2 credentials!');
-      loadAll();
+      const checkRes = await fetch('/api/social/gmail');
+      const checkData = await checkRes.json();
+      setGmail(checkData);
+      if (checkData.connected) {
+        onToast(
+          lang === 'vi'
+            ? `Đã kết nối Gmail thành công (${checkData.email})!`
+            : `Connected Gmail successfully (${checkData.email})!`
+        );
+      } else if (checkData.error) {
+        onToast(checkData.error, 'err');
+      } else {
+        onToast(lang === 'vi' ? 'Đã lưu cấu hình!' : 'Settings saved!');
+      }
     }
   };
 

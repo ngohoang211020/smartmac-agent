@@ -82,7 +82,7 @@ export async function saveConfig(partial: Partial<AgentAndGmailConfig>): Promise
       accessToken: partial.gmail?.accessToken ?? existing.gmail?.accessToken ?? '',
       refreshToken: partial.gmail?.refreshToken ?? existing.gmail?.refreshToken ?? '',
       expiryDate: partial.gmail?.expiryDate ?? existing.gmail?.expiryDate,
-      appPassword: partial.gmail?.appPassword ?? existing.gmail?.appPassword ?? '',
+      appPassword: (partial.gmail?.appPassword ?? existing.gmail?.appPassword ?? '').replace(/\s+/g, ''),
     },
   };
   await fs.writeFile(CONFIG_PATH, JSON.stringify(merged, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -111,20 +111,21 @@ export async function resetGmailSession(): Promise<{ ok: boolean; message: strin
   };
 }
 
-function getOAuthClientParams(cfg: AgentAndGmailConfig) {
+function getOAuthClientParams(cfg: AgentAndGmailConfig, requestOrigin?: string) {
   const clientId = cfg.gmail?.clientId || DEFAULT_OAUTH_CLIENT_ID;
   const clientSecret = cfg.gmail?.clientSecret || DEFAULT_OAUTH_CLIENT_SECRET;
-  const port = process.env.PORT || '4000';
-  const redirectUri =
-    cfg.gmail?.redirectUri ||
-    process.env.GOOGLE_REDIRECT_URI ||
-    `http://localhost:${port}/api/social/gmail/oauth/callback`;
+  const port = process.env.PORT || '4545';
+  const redirectUri = requestOrigin
+    ? `${requestOrigin.replace(/\/$/, '')}/api/social/gmail/oauth/callback`
+    : process.env.GOOGLE_REDIRECT_URI ||
+      cfg.gmail?.redirectUri ||
+      `http://127.0.0.1:${port}/api/social/gmail/oauth/callback`;
   return { clientId, clientSecret, redirectUri };
 }
 
-export async function getGmailOAuthUrl(): Promise<{ ok: boolean; url?: string; error?: string }> {
+export async function getGmailOAuthUrl(requestOrigin?: string): Promise<{ ok: boolean; url?: string; error?: string }> {
   const cfg = await loadConfig();
-  const { clientId, clientSecret, redirectUri } = getOAuthClientParams(cfg);
+  const { clientId, clientSecret, redirectUri } = getOAuthClientParams(cfg, requestOrigin);
   if (!clientId || !clientSecret) {
     return { ok: false, error: 'Missing Google OAuth2 Client ID or Client Secret.' };
   }
@@ -148,10 +149,13 @@ export async function getGmailOAuthUrl(): Promise<{ ok: boolean; url?: string; e
   };
 }
 
-export async function handleGmailOAuthCallback(code: string): Promise<{ ok: boolean; email?: string; error?: string }> {
+export async function handleGmailOAuthCallback(
+  code: string,
+  requestOrigin?: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
   try {
     const cfg = await loadConfig();
-    const { clientId, clientSecret, redirectUri } = getOAuthClientParams(cfg);
+    const { clientId, clientSecret, redirectUri } = getOAuthClientParams(cfg, requestOrigin);
     if (!clientId || !clientSecret) {
       throw new Error('Missing Google OAuth2 Client ID or Client Secret.');
     }

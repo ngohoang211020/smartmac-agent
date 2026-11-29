@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
-import { listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, } from './cluster.js';
+import { listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, invalidateDockerCache, } from './cluster.js';
 import { getSystemSnapshot, FRIENDLY_HOSTNAME } from './system.js';
 const HUB_TOKEN_PATH = path.join(process.cwd(), '.local-hub-token.json');
 export const DEFAULT_HUB_URL = process.env.SMARTMAC_HUB_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
@@ -208,11 +208,11 @@ export function startHubAgentLoopIfConfigured() {
             const cmds = Array.isArray(data.commands) ? data.commands : [];
             for (const cmd of cmds) {
                 let result;
+                let shouldSyncDockerNow = false;
                 if (cmd.kind === 'docker_action') {
                     result = await runLocalDockerAction(String(cmd.containerId || ''), cmd.action);
-                    // Refresh docker list right away after a container mutation
                     if (cmd.action !== 'logs') {
-                        lastDockerAt = 0;
+                        shouldSyncDockerNow = true;
                     }
                 }
                 else if (cmd.kind === 'http_proxy') {
@@ -250,7 +250,43 @@ export function startHubAgentLoopIfConfigured() {
                     }
                 }
                 else {
-                    result = await execLocalNodeCommand(String(cmd.command || ''));
+                    const cmdStr = String(cmd.command || '');
+                    result = await execLocalNodeCommand(cmdStr);
+                    if (/\bdocker\s+(rmi|image\s+prune|rm|stop|start|restart)\b/i.test(cmdStr)) {
+                        shouldSyncDockerNow = true;
+                    }
+                }
+                // Push updated Docker state to Hub BEFORE returning result so UI auto-syncs immediately!
+                if (shouldSyncDockerNow) {
+                    invalidateDockerCache();
+                    const freshDocker = await listLocalDockerContainers().catch(() => null);
+                    if (freshDocker) {
+                        cachedDocker = { containers: freshDocker.containers, images: freshDocker.images };
+                        lastDockerAt = Date.now();
+                        await fetch(`${hubBase}/hub/heartbeat`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'x-hub-token': hubToken,
+                            },
+                            body: JSON.stringify({
+                                nodeId,
+                                name: nodeName,
+                                hostname: snap?.hostname || nodeName,
+                                platform: snap?.platform || os.platform(),
+                                arch: snap?.arch || os.arch(),
+                                cpuLoad: snap?.cpu?.currentLoad ?? 0,
+                                ramPercent: snap?.memory?.usagePercent ?? 0,
+                                diskPercent: primaryDisk?.usePercent ?? 0,
+                                dockerCount: cachedDocker.containers.length,
+                                dockerRunning: cachedDocker.containers.filter((c) => c.state === 'running').length,
+                                containers: cachedDocker.containers,
+                                images: cachedDocker.images,
+                                snapshot: snap || undefined,
+                            }),
+                            signal: AbortSignal.timeout(6000),
+                        }).catch(() => { });
+                    }
                 }
                 await fetch(`${hubBase}/hub/result`, {
                     method: 'POST',

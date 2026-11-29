@@ -123,6 +123,10 @@ let dockerListCache: {
   ts: number;
   data: { available: boolean; containers: DockerContainerDetail[]; images: DockerImageDetail[]; error?: string };
 } | null = null;
+
+export function invalidateDockerCache() {
+  dockerListCache = null;
+}
 let dockerListInFlight: Promise<{
   available: boolean;
   containers: DockerContainerDetail[];
@@ -304,6 +308,7 @@ export async function removeLocalDockerImages(
     }
   }
 
+  invalidateDockerCache();
   return {
     ok: removed.length > 0 && failed.length === 0,
     removed,
@@ -318,6 +323,7 @@ export async function removeLocalDockerImages(
 export async function pruneUnusedLocalDockerImages(): Promise<{ ok: boolean; output: string }> {
   try {
     const { stdout, stderr } = await execFileAsync('docker', ['image', 'prune', '-a', '-f'], { timeout: 30000 });
+    invalidateDockerCache();
     return {
       ok: true,
       output: (stdout || stderr || 'Pruned unused Docker images.').trim(),

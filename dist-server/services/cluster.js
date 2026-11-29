@@ -54,6 +54,9 @@ export async function getLocalNodeTelemetry() {
     };
 }
 let dockerListCache = null;
+export function invalidateDockerCache() {
+    dockerListCache = null;
+}
 let dockerListInFlight = null;
 export async function listLocalDockerContainers() {
     if (dockerListCache && Date.now() - dockerListCache.ts < 5000) {
@@ -184,6 +187,7 @@ export async function removeLocalDockerImages(imageIds, force = false) {
             failed.push({ id: imgId, error: (err.stderr || err.message || 'Failed to remove image').trim() });
         }
     }
+    invalidateDockerCache();
     return {
         ok: removed.length > 0 && failed.length === 0,
         removed,
@@ -196,6 +200,7 @@ export async function removeLocalDockerImages(imageIds, force = false) {
 export async function pruneUnusedLocalDockerImages() {
     try {
         const { stdout, stderr } = await execFileAsync('docker', ['image', 'prune', '-a', '-f'], { timeout: 30000 });
+        invalidateDockerCache();
         return {
             ok: true,
             output: (stdout || stderr || 'Pruned unused Docker images.').trim(),

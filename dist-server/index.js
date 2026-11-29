@@ -781,7 +781,7 @@ app.get('/api/cluster/nodes/:id/docker', async (req, res) => {
         return res.json(await listLocalDockerContainers());
     }
     if (req.params.id.startsWith('hub-')) {
-        const hubNodes = await fetchHubNodes();
+        const hubNodes = await fetchHubNodes(true);
         const found = hubNodes.find((h) => h.nodeId === req.params.id);
         if (!found)
             return res.json({ available: false, containers: [], images: [] });

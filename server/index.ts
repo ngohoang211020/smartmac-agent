@@ -64,6 +64,14 @@ import {
   installCloudflaredTool,
 } from './services/remoteAccess.js';
 import {
+  loadAlertConfig,
+  saveAlertConfig,
+  getAlertHistory,
+  sendTestAlertEmail,
+  evaluateAlertRules,
+  startAlertMonitorLoop,
+} from './services/alerts.js';
+import {
   MEDIA_CAPTURES_DIR,
   listCapturedMedia,
   takeNativeOsScreenshot,
@@ -241,6 +249,34 @@ app.post('/api/remote-access/stop', (_req, res) => {
 app.post('/api/remote-access/install-cloudflared', async (_req, res) => {
   res.json(await installCloudflaredTool());
 });
+
+// --- DEVOPS GMAIL ALERTING RULES & MONITOR ROUTES ---
+app.get('/api/alerts/config', async (_req, res) => {
+  const [config, socialCfg] = await Promise.all([loadAlertConfig(), loadConfig()]);
+  res.json({
+    config,
+    gmailConnected: Boolean(socialCfg.gmail?.accessToken),
+    gmailEmail: socialCfg.gmail?.email || '',
+    history: getAlertHistory(50),
+  });
+});
+
+app.post('/api/alerts/config', async (req, res) => {
+  const config = await saveAlertConfig(req.body || {});
+  res.json({ ok: true, config });
+});
+
+app.post('/api/alerts/test', async (req, res) => {
+  const result = await sendTestAlertEmail(req.body?.recipientEmail);
+  res.json({ ...result, history: getAlertHistory(50) });
+});
+
+app.post('/api/alerts/check-now', async (req, res) => {
+  const result = await evaluateAlertRules(Boolean(req.body?.forceSend));
+  res.json({ ok: true, ...result, history: getAlertHistory(50) });
+});
+
+startAlertMonitorLoop();
 
 // Automatic DevOps Audit Trail for sensitive POST/DELETE mutations
 app.use('/api', (req, _res, next) => {
@@ -622,6 +658,11 @@ app.post('/api/vps/exec', async (req, res) => {
   const { server, command } = req.body;
   const result = await executeRemoteVpsCommand(server, command);
   res.json(result);
+});
+
+app.get('/api/vps/ssh-keys', async (_req, res) => {
+  const keys = await listLocalSshKeys();
+  res.json({ keys });
 });
 
 app.post('/api/vps/inspect', async (req, res) => {

@@ -51,6 +51,7 @@ import {
   Box,
   PanelLeftClose,
   PanelLeftOpen,
+  BookOpen,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
 import { DockerComposePage } from './components/DockerComposePage';
@@ -59,6 +60,8 @@ import { WebTerminalPage } from './components/WebTerminalPage';
 import { ClusterFleetPage } from './components/ClusterFleetPage';
 import { RemoteAccessPage } from './components/RemoteAccessPage';
 import { VpsRemotePage } from './components/VpsRemotePage';
+import { AlertsPage } from './components/AlertsPage';
+import { UserGuidePage } from './components/UserGuidePage';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -138,7 +141,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'remote' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
+type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'remote' | 'alerts' | 'guide' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -596,7 +599,7 @@ export default function App() {
               open={openMenuGroups.ops}
               onToggle={() => toggleMenuGroup('ops')}
               title={lang === 'vi' ? 'Kết nối & Bảo mật' : 'Shell & Security'}
-              hasActive={['terminal', 'vps', 'remote', 'security'].includes(activeTab)}
+              hasActive={['terminal', 'vps', 'remote', 'alerts', 'security'].includes(activeTab)}
             >
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -620,6 +623,14 @@ export default function App() {
                 icon={<Globe className="w-4 h-4" />}
                 label={t.remoteAccess}
                 badge="HTTPS"
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'alerts'}
+                onClick={() => setActiveTab('alerts')}
+                icon={<Bell className="w-4 h-4" />}
+                label={t.alertsCenter}
+                badge="RULE"
               />
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -668,8 +679,16 @@ export default function App() {
               open={openMenuGroups.tools}
               onToggle={() => toggleMenuGroup('tools')}
               title={lang === 'vi' ? 'Tiện ích mở rộng' : 'Workspace Tools'}
-              hasActive={['media', 'social'].includes(activeTab)}
+              hasActive={['guide', 'media', 'social'].includes(activeTab)}
             >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'guide'}
+                onClick={() => setActiveTab('guide')}
+                icon={<BookOpen className="w-4 h-4" />}
+                label={t.userGuide}
+                badge="DOCS"
+              />
               <CleanNavItem
                 collapsed={sidebarCollapsed}
                 active={activeTab === 'media'}
@@ -1334,6 +1353,16 @@ export default function App() {
                   onSecurityUpdated={checkSecurityStatus}
                   onToast={showToast}
                 />
+              )}
+              {activeTab === 'alerts' && (
+                <AlertsPage
+                  lang={lang}
+                  onOpenGmailConnect={() => setActiveTab('social')}
+                  onToast={showToast}
+                />
+              )}
+              {activeTab === 'guide' && (
+                <UserGuidePage lang={lang} onNavigate={setActiveTab} />
               )}
               {activeTab === 'cluster' && (
                 <ClusterFleetPage

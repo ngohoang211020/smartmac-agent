@@ -31,6 +31,9 @@ jobs:
       - name: Compile Vite UI and Express server
         run: npm run build
 
+      - name: Run automated unit & security tests
+        run: npm test
+
       - name: Share compiled bundles with Docker job
         uses: actions/upload-artifact@v4
         with:

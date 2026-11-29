@@ -106,12 +106,12 @@ export function UserGuidePage({
         : 'Receive automatic Gmail alerts when CPU/RAM/Disk exceeds thresholds, a Docker container stops, or a VM goes offline.',
       tips: isVi
         ? [
-            'Kết nối Gmail OAuth 2.0 1 lần duy nhất, sau đó đặt ngưỡng cảnh báo và thời gian nghỉ chống spam (mặc định 15 phút).',
-            'Bấm "Gửi Mail Thử" để kiểm tra ngay kênh nhận cảnh báo.',
+            'Kết nối Gmail cực nhanh trong 30 giây bằng Mật khẩu ứng dụng 16 ký tự (bật Xác minh 2 bước → myaccount.google.com/apppasswords → tạo mã cho "SmartMac").',
+            'Đặt ngưỡng CPU/RAM/Ổ đĩa, bật báo khi Docker dừng hoặc VM offline, và bấm "Gửi Mail Thử" để kiểm tra ngay.',
           ]
         : [
-            'Connect Gmail OAuth 2.0 once, set thresholds and cooldown (default 15m), and enable background monitoring.',
-            'Click "Send Test Email" to verify delivery immediately.',
+            'Connect Gmail in 30 seconds using a 16-char Google App Password (enable 2-Step Verification → myaccount.google.com/apppasswords → create for "SmartMac").',
+            'Set CPU/RAM/Disk thresholds, Docker Down & VM Offline alerts, and click "Send Test Email" to verify.',
           ],
     },
     {

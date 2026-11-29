@@ -3579,6 +3579,69 @@ function SocialHubTab({
               </button>
             </div>
           </div>
+
+          {/* Mini 4-Step Guide for 16-char Google App Password */}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px] text-slate-600">
+            <div className="font-bold text-slate-800">
+              {lang === 'vi'
+                ? 'Cách lấy Mật khẩu ứng dụng 16 ký tự (chỉ mất 30 giây):'
+                : 'How to get a 16-character Google App Password (takes 30 seconds):'}
+            </div>
+            <ol className="list-decimal pl-4 space-y-1">
+              <li>
+                {lang === 'vi' ? (
+                  <>
+                    Vào{' '}
+                    <a
+                      href="https://myaccount.google.com/security"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#F26522] font-semibold hover:underline"
+                    >
+                      Bảo mật Google ↗
+                    </a>{' '}
+                    và đảm bảo đã bật <strong>Xác minh 2 bước (2-Step Verification)</strong>.
+                  </>
+                ) : (
+                  <>
+                    Open{' '}
+                    <a
+                      href="https://myaccount.google.com/security"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#F26522] font-semibold hover:underline"
+                    >
+                      Google Security ↗
+                    </a>{' '}
+                    and make sure <strong>2-Step Verification</strong> is turned ON.
+                  </>
+                )}
+              </li>
+              <li>
+                {lang === 'vi' ? (
+                  <>
+                    Bấm nút <strong>Lấy App Password ↗</strong> ở góc trên (hoặc vào{' '}
+                    <code>myaccount.google.com/apppasswords</code>).
+                  </>
+                ) : (
+                  <>
+                    Click <strong>Get App Password ↗</strong> above (or open{' '}
+                    <code>myaccount.google.com/apppasswords</code>).
+                  </>
+                )}
+              </li>
+              <li>
+                {lang === 'vi'
+                  ? 'Nhập tên ứng dụng là "SmartMac" → bấm Tạo (Create) → Google sẽ hiện mã 16 ký tự (vd: abcd efgh ijkl mnop).'
+                  : 'Enter app name "SmartMac" → click Create → Google displays a 16-character code (e.g. abcd efgh ijkl mnop).'}
+              </li>
+              <li>
+                {lang === 'vi'
+                  ? 'Dán mã 16 ký tự đó cùng địa chỉ Gmail vào 2 ô phía trên rồi bấm Kết Nối là xong! (Có dấu cách cũng được, app tự xử lý).'
+                  : 'Paste the 16-character code and your Gmail address above, then click Connect! (Spaces are handled automatically).'}
+              </li>
+            </ol>
+          </div>
         </form>
       )}
 

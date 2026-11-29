@@ -1,9 +1,29 @@
 import si from 'systeminformation';
-import { exec } from 'child_process';
+import { exec, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
 
 const execAsync = promisify(exec);
+
+function resolveFriendlyHostname(): string {
+  if (process.platform === 'darwin') {
+    try {
+      const name = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf-8', timeout: 1500 }).trim();
+      if (name) return name;
+    } catch {
+      // ignore
+    }
+    try {
+      const localName = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf-8', timeout: 1500 }).trim();
+      if (localName) return localName;
+    } catch {
+      // ignore
+    }
+  }
+  return os.hostname();
+}
+
+const FRIENDLY_HOSTNAME = resolveFriendlyHostname();
 
 export interface SystemSnapshot {
   timestamp: number;
@@ -146,7 +166,7 @@ export async function getSystemSnapshot(): Promise<SystemSnapshot> {
 
   return {
     timestamp: Date.now(),
-    hostname: os.hostname(),
+    hostname: FRIENDLY_HOSTNAME,
     platform: `${staticInfo.osInfo.distro} ${staticInfo.osInfo.release}`,
     osType: os.platform(),
     arch: staticInfo.osInfo.arch,

@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import { spawn } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 import { recordAuditEvent } from '../security.js';
 import { listClusterNodes } from './cluster.js';
 const BLOCKED_PATTERNS = [
@@ -192,7 +192,19 @@ export function attachTerminalSession(ws) {
             return 'user';
         }
     })();
-    const host = os.hostname().replace(/\.local$/, '');
+    const host = (() => {
+        if (process.platform === 'darwin') {
+            try {
+                const localName = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf-8', timeout: 1500 }).trim();
+                if (localName)
+                    return localName;
+            }
+            catch {
+                // ignore
+            }
+        }
+        return os.hostname().replace(/\.local$/, '');
+    })();
     const send = (payload) => {
         if (ws.readyState === ws.OPEN) {
             ws.send(JSON.stringify(payload));

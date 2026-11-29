@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, execFileSync, type ChildProcess } from 'child_process';
 import type { WebSocket } from 'ws';
 import { recordAuditEvent } from '../security.js';
 import { listClusterNodes } from './cluster.js';
@@ -206,7 +206,17 @@ export function attachTerminalSession(ws: WebSocket) {
       return 'user';
     }
   })();
-  const host = os.hostname().replace(/\.local$/, '');
+  const host = (() => {
+    if (process.platform === 'darwin') {
+      try {
+        const localName = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf-8', timeout: 1500 }).trim();
+        if (localName) return localName;
+      } catch {
+        // ignore
+      }
+    }
+    return os.hostname().replace(/\.local$/, '');
+  })();
 
   const send = (payload: Record<string, any>) => {
     if (ws.readyState === ws.OPEN) {

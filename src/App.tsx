@@ -1260,6 +1260,126 @@ export default function App() {
         {/* PAGE CONTENT + OPTIONAL AI DRAWER */}
         <div className="flex-1 flex overflow-hidden">
           <main className="flex-1 overflow-y-auto p-6 space-y-5">
+            {/* HIGHLIGHTED GLOBAL VM / MACHINE SWITCHER BAR — always at the very top */}
+            <div
+              className={`rounded-2xl px-4 py-3 transition-all flex flex-wrap items-center justify-between gap-3 ${
+                activeNodeId === 'local'
+                  ? 'bg-gradient-to-r from-orange-50 via-amber-50/50 to-white border-2 border-[#F26522]/45 shadow-sm'
+                  : 'bg-gradient-to-r from-[#1B2537] via-[#1E293B] to-[#0F172A] border-2 border-[#F26522] shadow-lg text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                <div
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
+                    activeNodeId === 'local'
+                      ? 'bg-[#F26522]/15 text-[#F26522] border border-[#F26522]/30'
+                      : 'bg-[#F26522] text-white shadow-xs'
+                  }`}
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>
+                    {activeNodeId === 'local'
+                      ? lang === 'vi'
+                        ? 'CHUYỂN MÁY CHỦ'
+                        : 'SWITCH MACHINE'
+                      : lang === 'vi'
+                      ? 'ĐANG ĐIỀU KHIỂN VM'
+                      : 'REMOTE VM MODE'}
+                  </span>
+                </div>
+
+                <button
+                  onClick={() => switchTargetNode('local')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 shrink-0 transition cursor-pointer ${
+                    activeNodeId === 'local'
+                      ? 'bg-[#F26522] text-white shadow-md ring-2 ring-[#F26522]/30'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/20 border border-white/15'
+                  }`}
+                >
+                  <Laptop className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Local (Máy này)' : 'Local Machine'}</span>
+                  {activeNodeId === 'local' && (
+                    <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white/25 text-white font-extrabold">
+                      {lang === 'vi' ? 'ĐANG XEM' : 'ACTIVE'}
+                    </span>
+                  )}
+                </button>
+
+                {clusterNodes.map((node) => {
+                  const isSelected = activeNodeId === node.id;
+                  return (
+                    <button
+                      key={node.id}
+                      onClick={() => switchTargetNode(node.id)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 shrink-0 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#F26522] text-white shadow-md ring-2 ring-orange-300/60'
+                          : activeNodeId === 'local'
+                          ? 'bg-white text-slate-800 border border-slate-200 hover:border-[#F26522] hover:text-[#F26522] shadow-2xs'
+                          : 'bg-white/10 text-slate-200 hover:bg-white/20 border border-white/15'
+                      }`}
+                      title={node.url}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isSelected ? 'bg-emerald-300 animate-pulse' : 'bg-emerald-500'
+                        }`}
+                      />
+                      <span>{node.name}</span>
+                      {isSelected && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white/25 text-white font-extrabold">
+                          {lang === 'vi' ? 'ĐANG XEM' : 'ACTIVE'}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {activeNodeId !== 'local' && (
+                  <button
+                    onClick={() => switchTargetNode('local')}
+                    className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    ← {lang === 'vi' ? 'Về máy Local' : 'Back to Local'}
+                  </button>
+                )}
+                <button
+                  onClick={() => setActiveTab('terminal')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1 transition ${
+                    activeNodeId === 'local'
+                      ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                      : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
+                  }`}
+                >
+                  <Terminal className="w-3 h-3 text-[#F26522]" />
+                  <span>Terminal</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('docker')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1 transition ${
+                    activeNodeId === 'local'
+                      ? 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
+                  }`}
+                >
+                  <Box className="w-3 h-3 text-[#F26522]" />
+                  <span>Docker</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('cluster')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer transition ${
+                    activeNodeId === 'local'
+                      ? 'bg-[#F26522]/10 hover:bg-[#F26522]/20 text-[#F26522] border border-[#F26522]/30'
+                      : 'bg-[#F26522]/25 hover:bg-[#F26522]/35 text-orange-200 border border-[#F26522]/50'
+                  }`}
+                >
+                  {lang === 'vi' ? '+ Thêm VM' : '+ Add VM'}
+                </button>
+              </div>
+            </div>
+
             {/* Page Title + Breadcrumb + Action Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -1307,93 +1427,6 @@ export default function App() {
                   className="text-slate-500 hover:text-slate-800 p-0.5"
                 >
                   <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-
-            {/* MULTI-VM / NODE TAB SWITCHER BAR (Switch seamlessly between Local Machine & any Remote VM Node) */}
-            <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 overflow-x-auto">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1.5 shrink-0">
-                  {lang === 'vi' ? 'MÁY CHỦ ĐANG CHỌN:' : 'ACTIVE NODE:'}
-                </span>
-
-                <button
-                  onClick={() => switchTargetNode('local')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-                    activeNodeId === 'local'
-                      ? 'bg-[#F26522] text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  <Laptop className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Local (Máy này)' : 'Local Machine'}</span>
-                </button>
-
-                {clusterNodes.map((node) => (
-                  <button
-                    key={node.id}
-                    onClick={() => switchTargetNode(node.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-                      activeNodeId === node.id
-                        ? 'bg-[#1B2537] text-white shadow-2xs ring-2 ring-orange-400/50'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                    title={node.url}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <span>{node.name}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => setActiveTab('terminal')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
-                >
-                  <Terminal className="w-3 h-3 text-[#F26522]" />
-                  <span>Terminal</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('docker')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
-                >
-                  <Box className="w-3 h-3 text-[#F26522]" />
-                  <span>Docker</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('cluster')}
-                  className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#F26522] border border-orange-200 text-[11px] font-bold shrink-0 cursor-pointer"
-                >
-                  {lang === 'vi' ? '+ Quản lý Cụm VM' : '+ Manage VM Fleet'}
-                </button>
-              </div>
-            </div>
-
-            {/* ACTIVE REMOTE VM CONTEXT BANNER — makes it 100% clear the entire app is controlling this VM */}
-            {activeNodeId !== 'local' && (
-              <div className="px-4 py-2.5 rounded-xl bg-[#1B2537] text-white border border-orange-500/40 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-xs min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  <span className="font-extrabold text-[#F26522] shrink-0">
-                    {lang === 'vi' ? 'CHẾ ĐỘ MÁY CHỦ TỪ XA:' : 'REMOTE VM MODE:'}
-                  </span>
-                  <span className="font-bold truncate">
-                    {activeNodeObj?.name || activeNodeId}
-                  </span>
-                  <span className="hidden md:inline text-slate-300 text-[11px]">
-                    —{' '}
-                    {lang === 'vi'
-                      ? 'Toàn bộ app (Tổng quan, Docker, Terminal, Ứng dụng, File, Mạng) đang hiển thị dữ liệu của VM này.'
-                      : 'Entire app (Overview, Docker, Terminal, Apps, Files, Network) is now switched to this VM.'}
-                  </span>
-                </div>
-                <button
-                  onClick={() => switchTargetNode('local')}
-                  className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
-                >
-                  ← {lang === 'vi' ? 'Quay về máy Local' : 'Back to Local Machine'}
                 </button>
               </div>
             )}

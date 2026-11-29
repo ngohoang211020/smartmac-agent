@@ -3,7 +3,10 @@ import { exec, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
 const execAsync = promisify(exec);
-function resolveFriendlyHostname() {
+export function resolveFriendlyHostname() {
+    const envName = (process.env.SMARTMAC_NODE_NAME || '').trim();
+    if (envName)
+        return envName;
     if (process.platform === 'darwin') {
         try {
             const name = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf-8', timeout: 1500 }).trim();
@@ -22,9 +25,25 @@ function resolveFriendlyHostname() {
             // ignore
         }
     }
+    // Inside a Docker container, os.hostname() is a random 12-char hex Container ID (e.g. c61ac899baae).
+    // Query the mounted host Docker daemon for the real VM servername (same name Dozzle shows).
+    if (process.platform === 'linux') {
+        try {
+            const dockerHostName = execFileSync('docker', ['info', '--format', '{{.Name}}'], {
+                encoding: 'utf-8',
+                timeout: 2000,
+            }).trim();
+            if (dockerHostName && dockerHostName !== 'docker-desktop') {
+                return dockerHostName;
+            }
+        }
+        catch {
+            // ignore if docker CLI/socket unavailable
+        }
+    }
     return os.hostname();
 }
-const FRIENDLY_HOSTNAME = resolveFriendlyHostname();
+export const FRIENDLY_HOSTNAME = resolveFriendlyHostname();
 let cachedStaticInfo = null;
 export async function getStaticSystemInfo() {
     if (!cachedStaticInfo) {

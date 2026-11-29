@@ -164,7 +164,9 @@ export function ClusterFleetPage({
   };
 
   const activeSecretPreview = nodeSecret.trim() || 'change-me-secret';
-  const nameFlag = autoJoinName.trim() ? ` \\\n  -e SMARTMAC_NODE_NAME="${autoJoinName.trim()}"` : '';
+  const nameFlag = autoJoinName.trim()
+    ? ` \\\n  -e SMARTMAC_NODE_NAME="${autoJoinName.trim()}"`
+    : ` \\\n  -e SMARTMAC_NODE_NAME="$(hostname)"`;
   const imgRef = dockerHubImage.trim() || '211020/smartmac-agent:latest';
   const autoJoinDockerCmd = `docker rm -f smartmac-agent 2>/dev/null; docker pull ${imgRef} && docker run -d --name smartmac-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -e SMARTMAC_HUB_TOKEN="${hubToken || 'loading-token...'}"${nameFlag} \\\n  ${imgRef}`;
   const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || '211020/smartmac-agent:latest'}`;

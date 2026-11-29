@@ -69,6 +69,7 @@ interface SystemSnapshot {
   timestamp: number;
   hostname: string;
   platform: string;
+  osType?: string;
   arch: string;
   uptime: number;
   cpu: {
@@ -1983,7 +1984,7 @@ function SmartHROverviewTab({
                 <div className="relative">
                   <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[#F26522] to-amber-400 p-0.5">
                     <div className="w-full h-full rounded-full bg-[#1B2537] flex items-center justify-center text-white font-bold text-sm">
-                      Mac
+                      {snapshot.osType === 'darwin' ? 'Mac' : snapshot.osType === 'win32' ? 'Win' : 'VM'}
                     </div>
                   </div>
                   <span className="w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#1B2537] absolute bottom-0 right-0" />
@@ -2007,7 +2008,9 @@ function SmartHROverviewTab({
               <div>
                 <div className="text-slate-400">{t.processorGraphics}</div>
                 <div className="font-semibold text-slate-800 mt-0.5">
-                  {snapshot.cpu.brand} ({snapshot.cpu.cores} {t.cores}) • {snapshot.gpu[0]?.model || 'Apple GPU'}
+                  {snapshot.cpu.brand} ({snapshot.cpu.cores} {t.cores}) •{' '}
+                  {snapshot.gpu?.[0]?.model ||
+                    (snapshot.osType === 'darwin' ? 'Apple GPU' : 'Virtual / Server GPU')}
                 </div>
               </div>
               <div>

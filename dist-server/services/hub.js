@@ -3,7 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, } from './cluster.js';
-import { getSystemSnapshot } from './system.js';
+import { getSystemSnapshot, FRIENDLY_HOSTNAME } from './system.js';
 const HUB_TOKEN_PATH = path.join(process.cwd(), '.local-hub-token.json');
 export const DEFAULT_HUB_URL = process.env.SMARTMAC_HUB_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
 export async function getOrCreateHubToken() {
@@ -149,7 +149,7 @@ export function startHubAgentLoopIfConfigured() {
         return;
     agentLoopStarted = true;
     const hubBase = DEFAULT_HUB_URL.replace(/\/$/, '');
-    const nodeName = (process.env.SMARTMAC_NODE_NAME || os.hostname()).trim();
+    const nodeName = (process.env.SMARTMAC_NODE_NAME || FRIENDLY_HOSTNAME || os.hostname()).trim();
     const nodeId = `hub-${nodeName.replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase()}`;
     console.log(`🔗 SmartMac Reverse Agent active -> reporting as "${nodeName}" to ${hubBase}`);
     const tick = async () => {

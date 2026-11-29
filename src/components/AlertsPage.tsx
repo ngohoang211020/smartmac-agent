@@ -150,6 +150,122 @@ export function AlertsPage({
     }
   };
 
+  const ALERT_TEMPLATES: Array<{
+    id: string;
+    emoji: string;
+    title: string;
+    desc: string;
+    badge: string;
+    preset: Partial<AlertConfig>;
+  }> = [
+    {
+      id: 'prod-strict',
+      emoji: '🔥',
+      title: isVi ? 'Production Nghiêm Ngặt' : 'Strict Production',
+      desc: isVi
+        ? 'CPU ≥ 80%, RAM/Đĩa ≥ 85%, báo ngay khi Docker dừng hoặc VM offline (nghỉ 5p).'
+        : 'CPU ≥ 80%, RAM/Disk ≥ 85%, Docker Down & VM Offline ON (5m cooldown).',
+      badge: isVi ? 'Server chính' : 'Production',
+      preset: {
+        enabled: true,
+        cpuThreshold: 80,
+        ramThreshold: 85,
+        diskThreshold: 85,
+        cooldownMinutes: 5,
+        alertOnDockerDown: true,
+        alertOnVmOffline: true,
+      },
+    },
+    {
+      id: 'docker-guardian',
+      emoji: '🐳',
+      title: isVi ? 'Canh Gác Docker & DB' : 'Docker & DB Guardian',
+      desc: isVi
+        ? 'Ưu tiên báo ngay khi Container/Database bị dừng hoặc VM sập (CPU/RAM ≥ 90%).'
+        : 'Focused on instant Docker container & VM downtime alerts (CPU/RAM ≥ 90%).',
+      badge: 'Docker',
+      preset: {
+        enabled: true,
+        cpuThreshold: 90,
+        ramThreshold: 90,
+        diskThreshold: 90,
+        cooldownMinutes: 10,
+        alertOnDockerDown: true,
+        alertOnVmOffline: true,
+      },
+    },
+    {
+      id: 'dev-balanced',
+      emoji: '💻',
+      title: isVi ? 'Laptop / Dev Hàng Ngày' : 'Balanced Dev Machine',
+      desc: isVi
+        ? 'Không làm phiền khi tự tắt Docker; chỉ báo khi máy quá tải nặng hoặc VM offline.'
+        : 'Quiet during local dev; alerts on heavy overload (≥ 90%) or VM offline (30m cooldown).',
+      badge: isVi ? 'Phổ biến' : 'Popular',
+      preset: {
+        enabled: true,
+        cpuThreshold: 90,
+        ramThreshold: 92,
+        diskThreshold: 90,
+        cooldownMinutes: 30,
+        alertOnDockerDown: false,
+        alertOnVmOffline: true,
+      },
+    },
+    {
+      id: 'low-noise',
+      emoji: '💾',
+      title: isVi ? 'Ít Làm Phiền (Chỉ Lỗi Nặng)' : 'Low-Noise Critical Only',
+      desc: isVi
+        ? 'Chỉ báo khi ổ đĩa sắp đầy (≥ 85%), máy treo (≥ 95%) hoặc VM mất kết nối.'
+        : 'Only alerts on low disk (≥ 85%), extreme load (≥ 95%), or VM offline (60m cooldown).',
+      badge: 'Low Noise',
+      preset: {
+        enabled: true,
+        cpuThreshold: 95,
+        ramThreshold: 95,
+        diskThreshold: 85,
+        cooldownMinutes: 60,
+        alertOnDockerDown: false,
+        alertOnVmOffline: true,
+      },
+    },
+  ];
+
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
+
+  const applyTemplate = async (tpl: (typeof ALERT_TEMPLATES)[number]) => {
+    const nextConfig: AlertConfig = {
+      ...config,
+      ...tpl.preset,
+      watchedContainers: watchedText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+    setConfig(nextConfig);
+    setActiveTemplateId(tpl.id);
+    setSaving(true);
+    try {
+      const res = await fetch('/api/alerts/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextConfig),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setConfig(data.config);
+        onToast(
+          isVi
+            ? `Đã áp dụng & lưu mẫu "${tpl.title}"!`
+            : `Applied & saved "${tpl.title}" template!`
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="max-w-5xl space-y-5">
       {/* Top Status Banner */}
@@ -225,6 +341,45 @@ export function AlertsPage({
           </button>
         </div>
       )}
+
+      {/* 1-Click Alert Preset Templates */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            {isVi ? 'Chọn Nhanh Mẫu Cảnh Báo Có Sẵn (1 Click)' : 'Quick-Start Alert Templates (1-Click)'}
+          </h3>
+          <span className="text-[11px] text-slate-400">
+            {isVi ? 'Bấm chọn để áp dụng & bật ngay' : 'Click any template to apply & enable'}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {ALERT_TEMPLATES.map((tpl) => {
+            const isSelected = activeTemplateId === tpl.id;
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                disabled={saving}
+                onClick={() => applyTemplate(tpl)}
+                className={`text-left p-3.5 rounded-xl bg-white border transition cursor-pointer space-y-1.5 ${
+                  isSelected
+                    ? 'border-2 border-[#F26522] shadow-xs bg-orange-50/30'
+                    : 'border-slate-200 hover:border-orange-300 hover:shadow-2xs'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-base">{tpl.emoji}</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    {tpl.badge}
+                  </span>
+                </div>
+                <div className="text-xs font-extrabold text-slate-900">{tpl.title}</div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">{tpl.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Alert Rules Configuration Form */}
       <form onSubmit={handleSave} className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-5 text-xs">

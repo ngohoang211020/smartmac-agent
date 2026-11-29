@@ -80,7 +80,7 @@ function computeTabCompletion(rawInput, cwd, homeDir) {
             suggestions: ['docker', 'git', 'ls', 'cd', 'pwd', 'npm', 'lsof', 'df', 'uptime', 'clear'],
         };
     }
-    const tokens = trimmedLeft.split(/\s+/);
+    const tokens = trimmedLeft.split(/\s+/).filter(Boolean);
     // 1. Subcommand completion for `docker <tab>`, `docker compose <tab>`, `git <tab>`, `npm <tab>`
     const twoWordCmd = tokens.length >= 2 ? `${tokens[0]} ${tokens[1]}` : '';
     if (tokens.length === 2 && endsWithSpace && SUBCOMMAND_SUGGESTIONS[twoWordCmd]) {

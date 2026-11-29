@@ -89,7 +89,7 @@ function computeTabCompletion(
     };
   }
 
-  const tokens = trimmedLeft.split(/\s+/);
+  const tokens = trimmedLeft.split(/\s+/).filter(Boolean);
 
   // 1. Subcommand completion for `docker <tab>`, `docker compose <tab>`, `git <tab>`, `npm <tab>`
   const twoWordCmd = tokens.length >= 2 ? `${tokens[0]} ${tokens[1]}` : '';

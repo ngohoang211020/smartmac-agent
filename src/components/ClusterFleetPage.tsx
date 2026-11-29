@@ -55,6 +55,8 @@ export function ClusterFleetPage({
   const [nodeSecret, setNodeSecret] = useState('');
   const [nodeTags, setNodeTags] = useState('Ubuntu, Docker');
   const [copiedDeploy, setCopiedDeploy] = useState(false);
+  const [deployMethod, setDeployMethod] = useState<'dockerhub' | 'source'>('dockerhub');
+  const [dockerHubImage, setDockerHubImage] = useState('ngohoang211020/smartmac-agent:latest');
 
   // Broadcast Command State
   const [broadcastCmd, setBroadcastCmd] = useState('uptime && free -h && df -h /');
@@ -152,7 +154,10 @@ export function ClusterFleetPage({
     }
   };
 
-  const vmDockerDeployCmd = `git clone https://github.com/ngohoang211020/smartmac-agent.git && cd smartmac-agent && SMARTMAC_NODE_SECRET="change-me-secret" docker compose up -d`;
+  const activeSecretPreview = nodeSecret.trim() || 'change-me-secret';
+  const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || 'ngohoang211020/smartmac-agent:latest'}`;
+  const sourceCloneCmd = `git clone https://github.com/ngohoang211020/smartmac-agent.git && cd smartmac-agent && SMARTMAC_NODE_SECRET="${activeSecretPreview}" docker compose up -d`;
+  const vmDockerDeployCmd = deployMethod === 'dockerhub' ? dockerHubRunCmd : sourceCloneCmd;
 
   return (
     <div className="space-y-5">
@@ -437,27 +442,65 @@ export function ClusterFleetPage({
       {subTab === 'deploy' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-6 bg-[#1B2537] text-white p-5 rounded-xl space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-bold text-amber-300">
-                {isVi ? 'Bước 1: Chạy 1 dòng lệnh Docker trên Linux VM' : 'Step 1: Run 1 Docker Command on Linux VM'}
+                {isVi ? 'Bước 1: Chạy 1 dòng Docker trên Linux VM' : 'Step 1: Run 1 Docker Command on Linux VM'}
               </span>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(vmDockerDeployCmd);
-                  setCopiedDeploy(true);
-                  setTimeout(() => setCopiedDeploy(false), 2000);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                {copiedDeploy ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedDeploy ? 'Copied' : 'Copy'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <div className="flex rounded-lg bg-slate-900/80 p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setDeployMethod('dockerhub')}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${
+                      deployMethod === 'dockerhub' ? 'bg-[#F26522] text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Docker Hub
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeployMethod('source')}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${
+                      deployMethod === 'source' ? 'bg-[#F26522] text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Git Clone
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(vmDockerDeployCmd);
+                    setCopiedDeploy(true);
+                    setTimeout(() => setCopiedDeploy(false), 2000);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedDeploy ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedDeploy ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
             </div>
             <p className="text-xs text-slate-300">
-              {isVi
-                ? 'Đổi "change-me-secret" thành mật khẩu riêng của bạn, rồi chạy lệnh này trên VPS/Linux VM cần quản lý:'
-                : 'Replace "change-me-secret" with your own secret token, then run this on any remote Linux VM:'}
+              {deployMethod === 'dockerhub'
+                ? isVi
+                  ? 'Chạy trực tiếp từ Docker Hub — không cần git clone hay build lại! (Nhập SMARTMAC_NODE_SECRET ở bước 2 để lệnh tự cập nhật).'
+                  : 'Run straight from Docker Hub — no git clone or build required! (Typing SMARTMAC_NODE_SECRET on the right updates this command live).'
+                : isVi
+                ? 'Tùy chọn tự clone source code từ GitHub và build bằng docker compose.'
+                : 'Optional: clone source from GitHub and build locally with docker compose.'}
             </p>
+            {deployMethod === 'dockerhub' && (
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="text-slate-400 shrink-0">Image:</span>
+                <input
+                  type="text"
+                  value={dockerHubImage}
+                  onChange={(e) => setDockerHubImage(e.target.value)}
+                  className="flex-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-emerald-300 text-[11px]"
+                />
+              </div>
+            )}
             <pre className="p-3 rounded-lg bg-slate-950 text-emerald-400 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
               {vmDockerDeployCmd}
             </pre>

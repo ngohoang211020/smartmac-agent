@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
+import { smartConfirm } from './ConfirmModal';
 
 interface VpsProfile {
   id: string;
@@ -133,7 +134,16 @@ export function VpsRemotePage({
   };
 
   const handleDeleteServer = async (srv: VpsProfile) => {
-    if (!window.confirm(isVi ? `Xóa VPS "${srv.name}"?` : `Delete VPS "${srv.name}"?`)) return;
+    const ok = await smartConfirm({
+      title: isVi ? `Xóa VPS "${srv.name}"?` : `Delete VPS "${srv.name}"?`,
+      message: isVi
+        ? `Gỡ cấu hình SSH của "${srv.username}@${srv.host}" khỏi danh sách?`
+        : `Remove SSH profile "${srv.username}@${srv.host}" from the list?`,
+      confirmText: isVi ? 'Xóa VPS' : 'Delete VPS',
+      cancelText: isVi ? 'Hủy' : 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
     const res = await fetch(`/api/vps/servers/${encodeURIComponent(srv.id)}`, { method: 'DELETE' });
     const data = await res.json();
     setServers(data.servers || []);

@@ -65,6 +65,7 @@ import { VpsRemotePage } from './components/VpsRemotePage';
 import { AlertsPage } from './components/AlertsPage';
 import { UserGuidePage } from './components/UserGuidePage';
 import { UptimeMonitorPage } from './components/UptimeMonitorPage';
+import { GlobalConfirmDialog } from './components/ConfirmModal';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -1212,6 +1213,9 @@ export default function App() {
         {installModalOpen && (
           <OneCommandModal t={t} onClose={() => setInstallModalOpen(false)} />
         )}
+
+        {/* Global Custom Confirmation Modal */}
+        <GlobalConfirmDialog />
 
         {/* Security & Admin PIN Settings Modal */}
         {secModalOpen && (

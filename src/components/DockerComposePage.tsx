@@ -23,6 +23,7 @@ import {
   Filter,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
+import { smartConfirm } from './ConfirmModal';
 
 interface DockerContainer {
   id: string;
@@ -203,11 +204,15 @@ export function DockerComposePage({
     action: 'start' | 'stop' | 'restart' | 'rm'
   ) => {
     if (action === 'rm') {
-      const confirmed = window.confirm(
-        isVi
-          ? `Xác nhận XÓA container "${container.name}"? Hành động này sẽ được ghi vào Nhật ký Bảo mật.`
-          : `Confirm REMOVE container "${container.name}"? This action is recorded in the Security Audit Log.`
-      );
+      const confirmed = await smartConfirm({
+        title: isVi ? `Xóa Container "${container.name}"?` : `Remove Container "${container.name}"?`,
+        message: isVi
+          ? 'Container này sẽ bị xóa vĩnh viễn và hành động sẽ được ghi vào Nhật ký Bảo mật.'
+          : 'This container will be permanently removed and recorded in the Security Audit Log.',
+        confirmText: isVi ? 'Xóa Container' : 'Remove Container',
+        cancelText: isVi ? 'Hủy' : 'Cancel',
+        variant: 'danger',
+      });
       if (!confirmed) return;
     }
 
@@ -250,11 +255,15 @@ export function DockerComposePage({
   const handleDeleteSelectedImages = async () => {
     const ids = Array.from(selectedImageIds);
     if (ids.length === 0) return;
-    const confirmed = window.confirm(
-      isVi
-        ? `Xác nhận XÓA ${ids.length} Docker Image đã chọn? Thao tác này giúp giải phóng dung lượng ổ cứng.`
-        : `Confirm deleting ${ids.length} selected Docker image(s) to free disk space?`
-    );
+    const confirmed = await smartConfirm({
+      title: isVi ? `Xóa ${ids.length} Docker Image?` : `Delete ${ids.length} Docker Image(s)?`,
+      message: isVi
+        ? `Xác nhận xóa ${ids.length} Docker Image đã chọn để giải phóng dung lượng ổ cứng?`
+        : `Delete ${ids.length} selected Docker image(s) to free disk space?`,
+      confirmText: isVi ? `Xóa ${ids.length} Image` : `Delete ${ids.length} Image(s)`,
+      cancelText: isVi ? 'Hủy' : 'Cancel',
+      variant: 'danger',
+    });
     if (!confirmed) return;
 
     setDeletingImages(true);
@@ -274,11 +283,15 @@ export function DockerComposePage({
   };
 
   const handlePruneUnusedImages = async () => {
-    const confirmed = window.confirm(
-      isVi
-        ? 'Dọn dẹp toàn bộ Docker Images KHÔNG ĐƯỢC SỬ DỤNG bởi container nào? (An toàn — không ảnh hưởng các ứng dụng đang chạy).'
-        : 'Prune all UNUSED Docker images not referenced by any container? (Safe — running apps are untouched).'
-    );
+    const confirmed = await smartConfirm({
+      title: isVi ? 'Dọn dẹp toàn bộ Image thừa?' : 'Prune All Unused Images?',
+      message: isVi
+        ? 'Xóa toàn bộ Docker Images không được sử dụng bởi container nào. An toàn — không ảnh hưởng các ứng dụng đang chạy.'
+        : 'Remove all unused Docker images not referenced by any container. Safe — running apps are untouched.',
+      confirmText: isVi ? 'Dọn dẹp ngay' : 'Prune Unused',
+      cancelText: isVi ? 'Hủy' : 'Cancel',
+      variant: 'warning',
+    });
     if (!confirmed) return;
 
     setDeletingImages(true);

@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
+import { smartConfirm } from './ConfirmModal';
 
 interface UptimeBeat {
   ts: number;
@@ -108,7 +109,16 @@ export function UptimeMonitorPage({
   };
 
   const handleDelete = async (mon: UptimeMonitor) => {
-    if (!window.confirm(isVi ? `Xóa monitor "${mon.name}"?` : `Delete monitor "${mon.name}"?`)) return;
+    const ok = await smartConfirm({
+      title: isVi ? `Xóa monitor "${mon.name}"?` : `Delete monitor "${mon.name}"?`,
+      message: isVi
+        ? `Dừng giám sát và xóa lịch sử kiểm tra của "${mon.url}"?`
+        : `Stop monitoring and delete check history for "${mon.url}"?`,
+      confirmText: isVi ? 'Xóa monitor' : 'Delete',
+      cancelText: isVi ? 'Hủy' : 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
     const res = await fetch(`/api/uptime/monitors/${encodeURIComponent(mon.id)}`, { method: 'DELETE' });
     const data = await res.json();
     const next: UptimeMonitor[] = data.monitors || [];

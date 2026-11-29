@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
+import { smartConfirm } from './ConfirmModal';
 
 interface FleetNode {
   nodeId: string;
@@ -131,15 +132,16 @@ export function ClusterFleetPage({
   };
 
   const handleDeleteNode = async (node: FleetNode) => {
-    if (
-      !window.confirm(
-        isVi
-          ? `Xác nhận gỡ máy chủ "${node.name}" khỏi danh sách cụm VM?`
-          : `Remove "${node.name}" from the VM cluster list?`
-      )
-    ) {
-      return;
-    }
+    const ok = await smartConfirm({
+      title: isVi ? `Gỡ máy chủ "${node.name}"?` : `Remove VM "${node.name}"?`,
+      message: isVi
+        ? `Xác nhận gỡ máy chủ "${node.name}" khỏi danh sách cụm VM của bạn?`
+        : `Remove "${node.name}" from your VM cluster list?`,
+      confirmText: isVi ? 'Gỡ máy chủ' : 'Remove VM',
+      cancelText: isVi ? 'Hủy' : 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
     await fetch(`/api/cluster/nodes/${encodeURIComponent(node.nodeId)}`, { method: 'DELETE' });
     onToast(isVi ? 'Đã xóa VM Node' : 'Removed VM Node');
     onNodesChanged();

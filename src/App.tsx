@@ -49,6 +49,8 @@ import {
   Mic,
   Download,
   Box,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
 import { DockerComposePage } from './components/DockerComposePage';
@@ -269,6 +271,50 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [installModalOpen, setInstallModalOpen] = useState(false);
 
+  // Resizable & Collapsible Sidebar State
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('smartmac_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 200 && saved <= 420 ? saved : 276;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('smartmac_sidebar_collapsed') === '1';
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem('smartmac_sidebar_width', String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem('smartmac_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!isResizingSidebar) return;
+    const onMove = (e: MouseEvent) => {
+      if (e.clientX < 130) {
+        setSidebarCollapsed(true);
+      } else {
+        setSidebarCollapsed(false);
+        const clamped = Math.max(200, Math.min(420, e.clientX));
+        setSidebarWidth(clamped);
+      }
+    };
+    const onUp = () => {
+      setIsResizingSidebar(false);
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isResizingSidebar]);
+
   // Security & Admin PIN Protection State
   const [secModalOpen, setSecModalOpen] = useState(false);
   const [secStatus, setSecStatus] = useState<{ pinEnabled: boolean; authenticated: boolean; bindHost: string }>({
@@ -432,39 +478,75 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex">
-      {/* LEFT SIDEBAR — SmartHR Light Style */}
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 sticky top-0 h-screen overflow-y-auto">
-        <div>
-          {/* Brand Logo */}
-          <div className="h-16 px-6 flex items-center justify-between border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/logo.svg"
-                alt="SmartMac Logo"
-                className="w-8 h-8 rounded-lg shrink-0 shadow-xs"
-              />
-              <span className="text-xl font-extrabold tracking-tight text-slate-900">
-                Smart<span className="text-[#F26522]">Mac</span>
-              </span>
-            </div>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522] border border-orange-200">
-              DEVOPS
-            </span>
-          </div>
+      {/* LEFT SIDEBAR — Resizable & Collapsible */}
+      <aside
+        style={{ width: sidebarCollapsed ? 72 : sidebarWidth }}
+        className="relative bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 sticky top-0 h-screen overflow-y-auto overflow-x-hidden transition-[width] duration-75"
+      >
+        {/* Draggable Right-Edge Resize Handle */}
+        <div
+          onMouseDown={() => setIsResizingSidebar(true)}
+          onDoubleClick={() => {
+            setSidebarCollapsed(false);
+            setSidebarWidth(276);
+          }}
+          title={
+            lang === 'vi'
+              ? 'Kéo để chỉnh độ rộng Sidebar (nhấp đúp để đặt lại mặc định)'
+              : 'Drag to resize sidebar (double-click to reset)'
+          }
+          className={`absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-30 transition-colors ${
+            isResizingSidebar ? 'bg-[#F26522]' : 'hover:bg-[#F26522]/60'
+          }`}
+        />
 
-          <div className="p-3.5 space-y-5">
-            {/* SECTION 1: DEVOPS CORE (Highlighted Core Pages) */}
-            <div>
-              <div className="px-3 mb-2 flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F26522]">
-                  {lang === 'vi' ? 'CỐT LÕI DEVOPS' : 'DEVOPS CORE'}
+        <div>
+          {/* Brand Logo + Collapse Toggle */}
+          <div className={`h-16 flex items-center border-b border-slate-100 ${sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
+            {!sidebarCollapsed && (
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/logo.svg"
+                  alt="SmartMac Logo"
+                  className="w-8 h-8 rounded-lg shrink-0 shadow-xs"
+                />
+                <span className="text-xl font-extrabold tracking-tight text-slate-900 truncate">
+                  Smart<span className="text-[#F26522]">Mac</span>
                 </span>
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522]">
-                  CORE
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522] border border-orange-200 shrink-0">
+                  DEVOPS
                 </span>
               </div>
+            )}
+            <button
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              title={
+                sidebarCollapsed
+                  ? lang === 'vi' ? 'Mở rộng Sidebar' : 'Expand Sidebar'
+                  : lang === 'vi' ? 'Thu gọn Sidebar' : 'Collapse Sidebar'
+              }
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className={`${sidebarCollapsed ? 'p-2' : 'p-3.5'} space-y-5`}>
+            {/* SECTION 1: DEVOPS CORE (Highlighted Core Pages) */}
+            <div>
+              {!sidebarCollapsed && (
+                <div className="px-3 mb-2 flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F26522]">
+                    {lang === 'vi' ? 'CỐT LÕI DEVOPS' : 'DEVOPS CORE'}
+                  </span>
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522]">
+                    CORE
+                  </span>
+                </div>
+              )}
               <div className="space-y-1">
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'overview'}
                   onClick={() => setActiveTab('overview')}
                   icon={<Activity className="w-4 h-4" />}
@@ -472,6 +554,7 @@ export default function App() {
                   badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'docker'}
                   onClick={() => setActiveTab('docker')}
                   icon={<Box className="w-4 h-4" />}
@@ -479,6 +562,7 @@ export default function App() {
                   badge="COMPOSE"
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'terminal'}
                   onClick={() => setActiveTab('terminal')}
                   icon={<Terminal className="w-4 h-4" />}
@@ -486,6 +570,7 @@ export default function App() {
                   badge="LIVE"
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'cluster'}
                   onClick={() => setActiveTab('cluster')}
                   icon={<Globe className="w-4 h-4" />}
@@ -493,12 +578,14 @@ export default function App() {
                   badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'vps'}
                   onClick={() => setActiveTab('vps')}
                   icon={<Terminal className="w-4 h-4" />}
                   label={t.vpsManager}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'security'}
                   onClick={() => setActiveTab('security')}
                   icon={<ShieldCheck className="w-4 h-4" />}
@@ -510,35 +597,42 @@ export default function App() {
 
             {/* SECTION 2: SYSTEM & WORKSPACE TOOLS */}
             <div className="pt-3 border-t border-slate-100">
-              <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {lang === 'vi' ? 'HỆ THỐNG & TIỆN ÍCH' : 'SYSTEM & TOOLS'}
-              </div>
+              {!sidebarCollapsed && (
+                <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {lang === 'vi' ? 'HỆ THỐNG & TIỆN ÍCH' : 'SYSTEM & TOOLS'}
+                </div>
+              )}
               <div className="space-y-1">
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'apps'}
                   onClick={() => setActiveTab('apps')}
                   icon={<AppWindow className="w-4 h-4" />}
                   label={t.appsProcesses}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'files'}
                   onClick={() => setActiveTab('files')}
                   icon={<FolderOpen className="w-4 h-4" />}
                   label={t.filesFolders}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'network'}
                   onClick={() => setActiveTab('network')}
                   icon={<Wifi className="w-4 h-4" />}
                   label={t.wifiNetwork}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'media'}
                   onClick={() => setActiveTab('media')}
                   icon={<Camera className="w-4 h-4" />}
                   label={t.mediaStudio}
                 />
                 <CleanNavItem
+                  collapsed={sidebarCollapsed}
                   active={activeTab === 'social'}
                   onClick={() => setActiveTab('social')}
                   icon={<Mail className="w-4 h-4" />}
@@ -552,7 +646,8 @@ export default function App() {
             <div className="pt-3 border-t border-slate-100 space-y-1.5">
               <button
                 onClick={() => setAgentOpen(!agentOpen)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                title={t.aiSuperAgent}
+                className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   agentOpen
                     ? 'bg-[#F26522] text-white shadow-xs'
                     : 'bg-orange-50/70 text-[#F26522] hover:bg-orange-100/80'
@@ -560,11 +655,12 @@ export default function App() {
               >
                 <div className="flex items-center gap-2.5">
                   <Bot className="w-4 h-4 shrink-0" />
-                  <span>{t.aiSuperAgent}</span>
+                  {!sidebarCollapsed && <span className="truncate">{t.aiSuperAgent}</span>}
                 </div>
-                <span className="text-[10px] opacity-80">{t.chat}</span>
+                {!sidebarCollapsed && <span className="text-[10px] opacity-80 shrink-0">{t.chat}</span>}
               </button>
 
+              {!sidebarCollapsed && (
               <div>
                 <button
                   onClick={() => toggleMenuGroup('quickActions')}
@@ -623,22 +719,32 @@ export default function App() {
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
         </div>
 
         {/* Bottom Status Footer */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50/60">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-700">{t.telemetryStatus}</span>
-            <span className="flex items-center gap-1.5 text-emerald-600 font-semibold text-[11px]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              {t.online}
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1 truncate">
-            {snapshot ? `${snapshot.hostname} • ${snapshot.arch}` : t.connecting}
-          </div>
+        <div className={`${sidebarCollapsed ? 'p-3 flex justify-center' : 'p-4'} border-t border-slate-100 bg-slate-50/60`}>
+          {sidebarCollapsed ? (
+            <span
+              className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"
+              title={`${t.telemetryStatus}: ${t.online}`}
+            />
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-700">{t.telemetryStatus}</span>
+                <span className="flex items-center gap-1.5 text-emerald-600 font-semibold text-[11px]">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  {t.online}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1 truncate">
+                {snapshot ? `${snapshot.hostname} • ${snapshot.arch}` : t.connecting}
+              </div>
+            </>
+          )}
         </div>
       </aside>
 
@@ -1446,27 +1552,32 @@ function CleanNavItem({
   icon,
   label,
   badge,
+  collapsed,
 }: {
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
   label: string;
   badge?: string;
+  collapsed?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+      title={collapsed ? (badge ? `${label} (${badge})` : label) : undefined}
+      className={`w-full flex items-center ${
+        collapsed ? 'justify-center px-2' : 'justify-between px-3'
+      } py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
         active
           ? 'bg-orange-50 text-[#F26522] shadow-2xs ring-1 ring-orange-200/70'
           : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
       }`}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className={`flex items-center ${collapsed ? '' : 'gap-2.5 min-w-0'}`}>
         <span className="shrink-0">{icon}</span>
-        <span className="truncate">{label}</span>
+        {!collapsed && <span className="truncate">{label}</span>}
       </div>
-      {badge && (
+      {!collapsed && badge && (
         <span
           className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
             active ? 'bg-[#F26522] text-white' : 'bg-slate-100 text-slate-600'

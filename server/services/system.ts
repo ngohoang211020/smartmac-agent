@@ -125,23 +125,61 @@ export async function getStaticSystemInfo() {
   return cachedStaticInfo;
 }
 
+let cachedSlowProbes: {
+  ts: number;
+  temp: { main: number | null };
+  battery: {
+    hasBattery: boolean;
+    percent: number;
+    isCharging: boolean;
+    acConnected: boolean;
+    timeRemaining: number | null;
+    cycleCount: number | null;
+  };
+  fsSize: si.Systeminformation.FsSizeData[];
+} | null = null;
+
+let cachedSnapshotResult: { ts: number; data: SystemSnapshot } | null = null;
+let snapshotInFlight: Promise<SystemSnapshot> | null = null;
+
 export async function getSystemSnapshot(): Promise<SystemSnapshot> {
-  const staticInfo = await getStaticSystemInfo();
-  const [load, mem, temp, battery, fsSize, netStats] = await Promise.all([
-    si.currentLoad(),
-    si.mem(),
-    si.cpuTemperature().catch(() => ({ main: null })),
-    si.battery().catch(() => ({
-      hasBattery: false,
-      percent: 100,
-      isCharging: false,
-      acConnected: true,
-      timeRemaining: null,
-      cycleCount: null,
-    })),
-    si.fsSize().catch(() => []),
-    si.networkStats().catch(() => []),
-  ]);
+  if (cachedSnapshotResult && Date.now() - cachedSnapshotResult.ts < 2000) {
+    return cachedSnapshotResult.data;
+  }
+  if (snapshotInFlight) return snapshotInFlight;
+
+  snapshotInFlight = (async () => {
+    const staticInfo = await getStaticSystemInfo();
+    const needSlowRefresh = !cachedSlowProbes || Date.now() - cachedSlowProbes.ts > 30000;
+
+    const [load, mem, netStats] = await Promise.all([
+      si.currentLoad(),
+      si.mem(),
+      si.networkStats().catch(() => []),
+    ]);
+
+    if (needSlowRefresh) {
+      const skipBattery = cachedSlowProbes && !cachedSlowProbes.battery.hasBattery && os.platform() === 'linux';
+      const [temp, battery, fsSize] = await Promise.all([
+        os.platform() === 'linux'
+          ? Promise.resolve({ main: null })
+          : si.cpuTemperature().catch(() => ({ main: null })),
+        skipBattery
+          ? Promise.resolve(cachedSlowProbes!.battery)
+          : si.battery().catch(() => ({
+              hasBattery: false,
+              percent: 100,
+              isCharging: false,
+              acConnected: true,
+              timeRemaining: null,
+              cycleCount: null,
+            })),
+        si.fsSize().catch(() => []),
+      ]);
+      cachedSlowProbes = { ts: Date.now(), temp, battery, fsSize };
+    }
+
+    const { temp, battery, fsSize } = cachedSlowProbes!;
 
   const primaryNet = netStats.find((n) => n.rx_bytes > 0 || n.tx_bytes > 0) || netStats[0] || {
     iface: os.platform() === 'darwin' ? 'en0' : 'eth0',
@@ -184,59 +222,68 @@ export async function getSystemSnapshot(): Promise<SystemSnapshot> {
   const actualUsed = mem.active || mem.used - mem.buffcache || mem.used;
   const usagePercent = Math.round((actualUsed / mem.total) * 1000) / 10;
 
-  return {
-    timestamp: Date.now(),
-    hostname: FRIENDLY_HOSTNAME,
-    platform: `${staticInfo.osInfo.distro} ${staticInfo.osInfo.release}`,
-    osType: os.platform(),
-    arch: staticInfo.osInfo.arch,
-    uptime: os.uptime(),
-    cpu: {
-      manufacturer: staticInfo.cpu.manufacturer,
-      brand: staticInfo.cpu.brand,
-      cores: staticInfo.cpu.cores,
-      physicalCores: staticInfo.cpu.physicalCores,
-      speed: staticInfo.cpu.speed,
-      currentLoad: Math.round(load.currentLoad * 10) / 10,
-      loadUser: Math.round(load.currentLoadUser * 10) / 10,
-      loadSystem: Math.round(load.currentLoadSystem * 10) / 10,
-      coreLoads: load.cpus.map((c) => Math.round(c.load * 10) / 10),
-      temperature: temp.main || null,
-    },
-    memory: {
-      total: mem.total,
-      used: actualUsed,
-      free: mem.free,
-      active: mem.active,
-      available: mem.available,
-      swapTotal: mem.swaptotal,
-      swapUsed: mem.swapused,
-      usagePercent,
-    },
-    gpu: staticInfo.graphics.controllers.map((g) => ({
-      model: g.model || 'Integrated GPU',
-      vendor: g.vendor || 'System',
-      vram: g.vram || null,
-      utilizationGpu: g.utilizationGpu ?? null,
-    })),
-    battery: {
-      hasBattery: battery.hasBattery,
-      percent: battery.percent,
-      isCharging: battery.isCharging,
-      acConnected: battery.acConnected,
-      timeRemaining: battery.timeRemaining ?? null,
-      cycleCount: battery.cycleCount ?? null,
-      condition: 'Normal',
-    },
-    disks,
-    networkTraffic: {
-      iface: primaryNet.iface,
-      rxSec: Math.max(0, Math.round(primaryNet.rx_sec || 0)),
-      txSec: Math.max(0, Math.round(primaryNet.tx_sec || 0)),
-      rxBytes: primaryNet.rx_bytes || 0,
-      txBytes: primaryNet.tx_bytes || 0,
-    },
-  };
+    const result: SystemSnapshot = {
+      timestamp: Date.now(),
+      hostname: FRIENDLY_HOSTNAME,
+      platform: `${staticInfo.osInfo.distro} ${staticInfo.osInfo.release}`,
+      osType: os.platform(),
+      arch: staticInfo.osInfo.arch,
+      uptime: os.uptime(),
+      cpu: {
+        manufacturer: staticInfo.cpu.manufacturer,
+        brand: staticInfo.cpu.brand,
+        cores: staticInfo.cpu.cores,
+        physicalCores: staticInfo.cpu.physicalCores,
+        speed: staticInfo.cpu.speed,
+        currentLoad: Math.round(load.currentLoad * 10) / 10,
+        loadUser: Math.round(load.currentLoadUser * 10) / 10,
+        loadSystem: Math.round(load.currentLoadSystem * 10) / 10,
+        coreLoads: load.cpus.map((c) => Math.round(c.load * 10) / 10),
+        temperature: temp.main || null,
+      },
+      memory: {
+        total: mem.total,
+        used: actualUsed,
+        free: mem.free,
+        active: mem.active,
+        available: mem.available,
+        swapTotal: mem.swaptotal,
+        swapUsed: mem.swapused,
+        usagePercent,
+      },
+      gpu: staticInfo.graphics.controllers.map((g) => ({
+        model: g.model || 'Integrated GPU',
+        vendor: g.vendor || 'System',
+        vram: g.vram || null,
+        utilizationGpu: g.utilizationGpu ?? null,
+      })),
+      battery: {
+        hasBattery: battery.hasBattery,
+        percent: battery.percent,
+        isCharging: battery.isCharging,
+        acConnected: battery.acConnected,
+        timeRemaining: battery.timeRemaining ?? null,
+        cycleCount: battery.cycleCount ?? null,
+        condition: 'Normal',
+      },
+      disks,
+      networkTraffic: {
+        iface: primaryNet.iface,
+        rxSec: Math.max(0, Math.round(primaryNet.rx_sec || 0)),
+        txSec: Math.max(0, Math.round(primaryNet.tx_sec || 0)),
+        rxBytes: primaryNet.rx_bytes || 0,
+        txBytes: primaryNet.tx_bytes || 0,
+      },
+    };
+    cachedSnapshotResult = { ts: Date.now(), data: result };
+    return result;
+  })();
+
+  try {
+    return await snapshotInFlight;
+  } finally {
+    snapshotInFlight = null;
+  }
 }
 
 export async function runQuickSystemAction(action: string): Promise<{ ok: boolean; message: string; output?: string }> {

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
-import { getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, } from './cluster.js';
+import { listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, } from './cluster.js';
 import { getSystemSnapshot, FRIENDLY_HOSTNAME } from './system.js';
 const HUB_TOKEN_PATH = path.join(process.cwd(), '.local-hub-token.json');
 export const DEFAULT_HUB_URL = process.env.SMARTMAC_HUB_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
@@ -151,14 +151,34 @@ export function startHubAgentLoopIfConfigured() {
     const hubBase = DEFAULT_HUB_URL.replace(/\/$/, '');
     const nodeName = (process.env.SMARTMAC_NODE_NAME || FRIENDLY_HOSTNAME || os.hostname()).trim();
     const nodeId = `hub-${nodeName.replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase()}`;
-    console.log(`🔗 SmartMac Reverse Agent active -> reporting as "${nodeName}" to ${hubBase}`);
+    console.log(`🔗 SmartMac Reverse Agent active (ultra-low-CPU mode) -> reporting as "${nodeName}" to ${hubBase}`);
+    // Tiered caching so we NEVER pile up subprocesses or burn CPU on small VMs:
+    // - Heartbeat & command pickup: every 3s (0 subprocesses!)
+    // - System snapshot: refreshed every 10s
+    // - Docker containers + stats: refreshed every 15s (or immediately after a docker_action)
+    let cachedSnapshot = null;
+    let lastSnapshotAt = 0;
+    let cachedDocker = { containers: [], images: [] };
+    let lastDockerAt = 0;
     const tick = async () => {
         try {
-            const [tele, docker, snapshot] = await Promise.all([
-                getLocalNodeTelemetry(),
-                listLocalDockerContainers(),
-                getSystemSnapshot().catch(() => undefined),
-            ]);
+            const now = Date.now();
+            if (!cachedSnapshot || now - lastSnapshotAt >= 10000) {
+                const snap = await getSystemSnapshot().catch(() => null);
+                if (snap) {
+                    cachedSnapshot = snap;
+                    lastSnapshotAt = Date.now();
+                }
+            }
+            if (now - lastDockerAt >= 15000) {
+                const docker = await listLocalDockerContainers().catch(() => null);
+                if (docker) {
+                    cachedDocker = { containers: docker.containers, images: docker.images };
+                    lastDockerAt = Date.now();
+                }
+            }
+            const snap = cachedSnapshot;
+            const primaryDisk = snap?.disks?.[0];
             const hbRes = await fetch(`${hubBase}/hub/heartbeat`, {
                 method: 'POST',
                 headers: {
@@ -168,17 +188,17 @@ export function startHubAgentLoopIfConfigured() {
                 body: JSON.stringify({
                     nodeId,
                     name: nodeName,
-                    hostname: tele.hostname,
-                    platform: tele.platform,
-                    arch: tele.arch,
-                    cpuLoad: tele.cpuLoad,
-                    ramPercent: tele.ramPercent,
-                    diskPercent: tele.diskPercent,
-                    dockerCount: docker.containers.length,
-                    dockerRunning: docker.containers.filter((c) => c.state === 'running').length,
-                    containers: docker.containers,
-                    images: docker.images,
-                    snapshot,
+                    hostname: snap?.hostname || nodeName,
+                    platform: snap?.platform || os.platform(),
+                    arch: snap?.arch || os.arch(),
+                    cpuLoad: snap?.cpu?.currentLoad ?? 0,
+                    ramPercent: snap?.memory?.usagePercent ?? 0,
+                    diskPercent: primaryDisk?.usePercent ?? 0,
+                    dockerCount: cachedDocker.containers.length,
+                    dockerRunning: cachedDocker.containers.filter((c) => c.state === 'running').length,
+                    containers: cachedDocker.containers,
+                    images: cachedDocker.images,
+                    snapshot: snap || undefined,
                 }),
                 signal: AbortSignal.timeout(8000),
             });
@@ -190,6 +210,10 @@ export function startHubAgentLoopIfConfigured() {
                 let result;
                 if (cmd.kind === 'docker_action') {
                     result = await runLocalDockerAction(String(cmd.containerId || ''), cmd.action);
+                    // Refresh docker list right away after a container mutation
+                    if (cmd.action !== 'logs') {
+                        lastDockerAt = 0;
+                    }
                 }
                 else if (cmd.kind === 'http_proxy') {
                     try {
@@ -242,7 +266,10 @@ export function startHubAgentLoopIfConfigured() {
         catch {
             // retry next tick
         }
+        finally {
+            // Sequential scheduling: NEVER overlaps previous tick!
+            setTimeout(tick, 3000);
+        }
     };
     tick();
-    setInterval(tick, 2500);
 }

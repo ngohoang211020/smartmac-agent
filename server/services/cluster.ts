@@ -119,25 +119,41 @@ export interface DockerImageDetail {
   inUse: boolean;
 }
 
+let dockerListCache: {
+  ts: number;
+  data: { available: boolean; containers: DockerContainerDetail[]; images: DockerImageDetail[]; error?: string };
+} | null = null;
+let dockerListInFlight: Promise<{
+  available: boolean;
+  containers: DockerContainerDetail[];
+  images: DockerImageDetail[];
+  error?: string;
+}> | null = null;
+
 export async function listLocalDockerContainers(): Promise<{
   available: boolean;
   containers: DockerContainerDetail[];
   images: DockerImageDetail[];
   error?: string;
 }> {
-  try {
-    const [psRes, statsRes, imagesRes] = await Promise.all([
-      execFileAsync(
-        'docker',
-        [
-          'ps',
-          '-a',
-          '--size',
-          '--format',
-          '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
-        ],
-        { timeout: 8000 }
-      ),
+  if (dockerListCache && Date.now() - dockerListCache.ts < 5000) {
+    return dockerListCache.data;
+  }
+  if (dockerListInFlight) return dockerListInFlight;
+
+  dockerListInFlight = (async () => {
+    try {
+      const [psRes, statsRes, imagesRes] = await Promise.all([
+        execFileAsync(
+          'docker',
+          [
+            'ps',
+            '-a',
+            '--format',
+            '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
+          ],
+          { timeout: 8000 }
+        ),
       execFileAsync(
         'docker',
         [
@@ -245,9 +261,18 @@ export async function listLocalDockerContainers(): Promise<{
         };
       });
 
-    return { available: true, containers, images };
-  } catch (err: any) {
-    return { available: false, containers: [], images: [], error: err.message };
+      const data = { available: true, containers, images };
+      dockerListCache = { ts: Date.now(), data };
+      return data;
+    } catch (err: any) {
+      return { available: false, containers: [], images: [], error: err.message };
+    }
+  })();
+
+  try {
+    return await dockerListInFlight;
+  } finally {
+    dockerListInFlight = null;
   }
 }
 

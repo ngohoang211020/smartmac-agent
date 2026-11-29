@@ -53,100 +53,116 @@ export async function getLocalNodeTelemetry() {
         topProcesses: procs.list.slice(0, 6),
     };
 }
+let dockerListCache = null;
+let dockerListInFlight = null;
 export async function listLocalDockerContainers() {
-    try {
-        const [psRes, statsRes, imagesRes] = await Promise.all([
-            execFileAsync('docker', [
-                'ps',
-                '-a',
-                '--size',
-                '--format',
-                '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
-            ], { timeout: 8000 }),
-            execFileAsync('docker', [
-                'stats',
-                '--no-stream',
-                '--format',
-                '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}||{{.NetIO}}||{{.BlockIO}}||{{.PIDs}}',
-            ], { timeout: 8000 }).catch(() => ({ stdout: '' })),
-            execFileAsync('docker', ['images', '--format', '{{.ID}}||{{.Repository}}||{{.Tag}}||{{.Size}}||{{.CreatedSince}}'], { timeout: 6000 }).catch(() => ({ stdout: '' })),
-        ]);
-        const statsMap = new Map();
-        for (const line of (statsRes.stdout || '').split('\n').filter(Boolean)) {
-            const [id, cpuPercent, memUsage, memPercent, netIO, blockIO, pids] = line.split('||');
-            if (id) {
-                statsMap.set(id.trim().slice(0, 12), {
-                    cpuPercent: (cpuPercent || '0%').trim(),
-                    memUsage: (memUsage || '--').trim(),
-                    memPercent: (memPercent || '0%').trim(),
-                    netIO: (netIO || '--').trim(),
-                    blockIO: (blockIO || '--').trim(),
-                    pids: (pids || '0').trim(),
-                });
-            }
-        }
-        const containers = (psRes.stdout || '')
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean)
-            .map((line) => {
-            const [id, name, image, status, state, ports, size, createdAt, networks, composeProject, composeService,] = line.split('||');
-            const st = statsMap.get((id || '').trim().slice(0, 12));
-            return {
-                id: id || '',
-                name: name || '',
-                image: image || '',
-                status: status || '',
-                state: (state || '').toLowerCase(),
-                ports: ports || '',
-                size: size || '--',
-                createdAt: createdAt || '',
-                networks: networks || '',
-                composeProject: composeProject || '',
-                composeService: composeService || '',
-                cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
-                memUsage: st?.memUsage || '--',
-                memPercent: st?.memPercent || '--',
-                netIO: st?.netIO || '--',
-                blockIO: st?.blockIO || '--',
-                pids: st?.pids || '0',
-            };
-        });
-        const usedImageRefs = new Set();
-        for (const c of containers) {
-            const ref = (c.image || '').trim();
-            if (!ref)
-                continue;
-            usedImageRefs.add(ref);
-            usedImageRefs.add(ref.slice(0, 12));
-            if (!ref.includes(':'))
-                usedImageRefs.add(`${ref}:latest`);
-        }
-        const images = (imagesRes.stdout || '')
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean)
-            .map((line) => {
-            const [id, repository, tag, size, createdSince] = line.split('||');
-            const repo = repository || '<none>';
-            const tg = tag || '<none>';
-            const fullRef = `${repo}:${tg}`;
-            const inUse = usedImageRefs.has(fullRef) ||
-                usedImageRefs.has(repo) ||
-                usedImageRefs.has((id || '').trim().slice(0, 12));
-            return {
-                id: id || '',
-                repository: repo,
-                tag: tg,
-                size: size || '--',
-                createdSince: createdSince || '',
-                inUse,
-            };
-        });
-        return { available: true, containers, images };
+    if (dockerListCache && Date.now() - dockerListCache.ts < 5000) {
+        return dockerListCache.data;
     }
-    catch (err) {
-        return { available: false, containers: [], images: [], error: err.message };
+    if (dockerListInFlight)
+        return dockerListInFlight;
+    dockerListInFlight = (async () => {
+        try {
+            const [psRes, statsRes, imagesRes] = await Promise.all([
+                execFileAsync('docker', [
+                    'ps',
+                    '-a',
+                    '--format',
+                    '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
+                ], { timeout: 8000 }),
+                execFileAsync('docker', [
+                    'stats',
+                    '--no-stream',
+                    '--format',
+                    '{{.ID}}||{{.CPUPerc}}||{{.MemUsage}}||{{.MemPerc}}||{{.NetIO}}||{{.BlockIO}}||{{.PIDs}}',
+                ], { timeout: 8000 }).catch(() => ({ stdout: '' })),
+                execFileAsync('docker', ['images', '--format', '{{.ID}}||{{.Repository}}||{{.Tag}}||{{.Size}}||{{.CreatedSince}}'], { timeout: 6000 }).catch(() => ({ stdout: '' })),
+            ]);
+            const statsMap = new Map();
+            for (const line of (statsRes.stdout || '').split('\n').filter(Boolean)) {
+                const [id, cpuPercent, memUsage, memPercent, netIO, blockIO, pids] = line.split('||');
+                if (id) {
+                    statsMap.set(id.trim().slice(0, 12), {
+                        cpuPercent: (cpuPercent || '0%').trim(),
+                        memUsage: (memUsage || '--').trim(),
+                        memPercent: (memPercent || '0%').trim(),
+                        netIO: (netIO || '--').trim(),
+                        blockIO: (blockIO || '--').trim(),
+                        pids: (pids || '0').trim(),
+                    });
+                }
+            }
+            const containers = (psRes.stdout || '')
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean)
+                .map((line) => {
+                const [id, name, image, status, state, ports, size, createdAt, networks, composeProject, composeService,] = line.split('||');
+                const st = statsMap.get((id || '').trim().slice(0, 12));
+                return {
+                    id: id || '',
+                    name: name || '',
+                    image: image || '',
+                    status: status || '',
+                    state: (state || '').toLowerCase(),
+                    ports: ports || '',
+                    size: size || '--',
+                    createdAt: createdAt || '',
+                    networks: networks || '',
+                    composeProject: composeProject || '',
+                    composeService: composeService || '',
+                    cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
+                    memUsage: st?.memUsage || '--',
+                    memPercent: st?.memPercent || '--',
+                    netIO: st?.netIO || '--',
+                    blockIO: st?.blockIO || '--',
+                    pids: st?.pids || '0',
+                };
+            });
+            const usedImageRefs = new Set();
+            for (const c of containers) {
+                const ref = (c.image || '').trim();
+                if (!ref)
+                    continue;
+                usedImageRefs.add(ref);
+                usedImageRefs.add(ref.slice(0, 12));
+                if (!ref.includes(':'))
+                    usedImageRefs.add(`${ref}:latest`);
+            }
+            const images = (imagesRes.stdout || '')
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean)
+                .map((line) => {
+                const [id, repository, tag, size, createdSince] = line.split('||');
+                const repo = repository || '<none>';
+                const tg = tag || '<none>';
+                const fullRef = `${repo}:${tg}`;
+                const inUse = usedImageRefs.has(fullRef) ||
+                    usedImageRefs.has(repo) ||
+                    usedImageRefs.has((id || '').trim().slice(0, 12));
+                return {
+                    id: id || '',
+                    repository: repo,
+                    tag: tg,
+                    size: size || '--',
+                    createdSince: createdSince || '',
+                    inUse,
+                };
+            });
+            const data = { available: true, containers, images };
+            dockerListCache = { ts: Date.now(), data };
+            return data;
+        }
+        catch (err) {
+            return { available: false, containers: [], images: [], error: err.message };
+        }
+    })();
+    try {
+        return await dockerListInFlight;
+    }
+    finally {
+        dockerListInFlight = null;
     }
 }
 export async function removeLocalDockerImages(imageIds, force = false) {

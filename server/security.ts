@@ -278,6 +278,15 @@ export function strictLocalOriginGuard(req: Request, res: Response, next: NextFu
 }
 
 export function adminPinAuthGuard(req: Request, res: Response, next: NextFunction) {
+  // Allow internal loopback calls made by this node's own Reverse Hub Agent
+  if (process.env.SMARTMAC_HUB_TOKEN && req.headers['x-hub-internal-token']) {
+    const a = Buffer.from(String(req.headers['x-hub-internal-token']));
+    const b = Buffer.from(process.env.SMARTMAC_HUB_TOKEN);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return next();
+    }
+  }
+
   // Allow Master -> Agent VM calls authenticated via x-node-secret
   if (process.env.SMARTMAC_NODE_SECRET && req.headers['x-node-secret']) {
     const a = Buffer.from(String(req.headers['x-node-secret']));

@@ -352,8 +352,13 @@ export function ClusterFleetPage({
                   <button
                     onClick={() => onOpenNodeOverview(node.nodeId)}
                     className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#1B2537] hover:bg-slate-800 text-white font-bold cursor-pointer"
+                    title={
+                      isVi
+                        ? 'Chuyển toàn bộ ứng dụng SmartMac sang điều khiển VM này'
+                        : 'Switch entire SmartMac app to control this VM'
+                    }
                   >
-                    {isVi ? 'Quản lý VM' : 'Manage'}
+                    {isVi ? 'Chuyển App sang VM →' : 'Switch App to VM →'}
                   </button>
                   <button
                     onClick={() => onOpenNodeDocker(node.nodeId)}

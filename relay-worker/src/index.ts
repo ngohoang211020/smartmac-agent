@@ -18,16 +18,20 @@ interface HubNodeRecord {
   dockerRunning: number;
   containers: any[];
   images: any[];
+  snapshot?: any;
   lastSeen: number;
 }
 
 interface HubPendingCmd {
   cmdId: string;
   nodeId: string;
-  kind: 'exec' | 'docker_action';
+  kind: 'exec' | 'docker_action' | 'http_proxy';
   command?: string;
   containerId?: string;
   action?: string;
+  method?: string;
+  path?: string;
+  body?: string;
   createdAt: number;
 }
 
@@ -56,6 +60,7 @@ export class SmartMacHubRoom {
         dockerRunning: Number(body.dockerRunning) || 0,
         containers: Array.isArray(body.containers) ? body.containers.slice(0, 80) : [],
         images: Array.isArray(body.images) ? body.images.slice(0, 80) : [],
+        snapshot: body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : undefined,
         lastSeen: Date.now(),
       });
 
@@ -70,7 +75,7 @@ export class SmartMacHubRoom {
       if (body.cmdId) {
         this.results.set(body.cmdId, {
           ok: Boolean(body.ok),
-          output: String(body.output || '').slice(0, 32000),
+          output: String(body.output || '').slice(0, 256000),
           finishedAt: Date.now(),
         });
         // Prune old results > 5m
@@ -112,10 +117,18 @@ export class SmartMacHubRoom {
       const entry: HubPendingCmd = {
         cmdId,
         nodeId,
-        kind: body.kind === 'docker_action' ? 'docker_action' : 'exec',
+        kind:
+          body.kind === 'docker_action'
+            ? 'docker_action'
+            : body.kind === 'http_proxy'
+            ? 'http_proxy'
+            : 'exec',
         command: body.command,
         containerId: body.containerId,
         action: body.action,
+        method: body.method,
+        path: body.path,
+        body: typeof body.body === 'string' ? body.body.slice(0, 64000) : undefined,
         createdAt: Date.now(),
       };
       const existing = this.pendingCmds.get(nodeId) || [];

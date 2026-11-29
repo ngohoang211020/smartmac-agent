@@ -207,13 +207,28 @@ export default function App() {
 
   useEffect(() => {
     loadClusterNodesList();
+    const timer = setInterval(loadClusterNodesList, 15000);
+    return () => clearInterval(timer);
   }, []);
+
+  const activeNodeObj = clusterNodes.find((n) => n.id === activeNodeId) || null;
 
   const switchTargetNode = (nodeId: string) => {
     setActiveNodeId(nodeId);
     localStorage.setItem('smartmac_active_node', nodeId);
     setSnapshot(null);
     setHistory([]);
+    const targetName =
+      nodeId === 'local'
+        ? lang === 'vi'
+          ? 'Local (Máy này)'
+          : 'Local Machine'
+        : clusterNodes.find((n) => n.id === nodeId)?.name || nodeId;
+    showToast(
+      lang === 'vi'
+        ? `Đã chuyển toàn bộ ứng dụng sang: ${targetName}`
+        : `Switched entire app to: ${targetName}`
+    );
     fetch('/api/system/snapshot')
       .then((r) => r.json())
       .then((d) => {
@@ -807,14 +822,28 @@ export default function App() {
           ) : (
             <>
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">{t.telemetryStatus}</span>
+                <span className="font-semibold text-slate-700">
+                  {activeNodeId === 'local'
+                    ? t.telemetryStatus
+                    : lang === 'vi'
+                    ? 'Đang ở chế độ VM'
+                    : 'Remote VM Mode'}
+                </span>
                 <span className="flex items-center gap-1.5 text-emerald-600 font-semibold text-[11px]">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  {t.online}
+                  <span
+                    className={`w-2 h-2 rounded-full animate-pulse ${
+                      activeNodeId === 'local' ? 'bg-emerald-500' : 'bg-[#F26522]'
+                    }`}
+                  />
+                  {activeNodeId === 'local' ? t.online : 'REMOTE'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-400 mt-1 truncate">
-                {snapshot ? `${snapshot.hostname} • ${snapshot.arch}` : t.connecting}
+                {activeNodeId !== 'local' && activeNodeObj
+                  ? `${activeNodeObj.name} • ${snapshot ? snapshot.arch : 'VM'}`
+                  : snapshot
+                  ? `${snapshot.hostname} • ${snapshot.arch}`
+                  : t.connecting}
               </div>
             </>
           )}
@@ -1341,6 +1370,33 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* ACTIVE REMOTE VM CONTEXT BANNER — makes it 100% clear the entire app is controlling this VM */}
+            {activeNodeId !== 'local' && (
+              <div className="px-4 py-2.5 rounded-xl bg-[#1B2537] text-white border border-orange-500/40 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span className="font-extrabold text-[#F26522] shrink-0">
+                    {lang === 'vi' ? 'CHẾ ĐỘ MÁY CHỦ TỪ XA:' : 'REMOTE VM MODE:'}
+                  </span>
+                  <span className="font-bold truncate">
+                    {activeNodeObj?.name || activeNodeId}
+                  </span>
+                  <span className="hidden md:inline text-slate-300 text-[11px]">
+                    —{' '}
+                    {lang === 'vi'
+                      ? 'Toàn bộ app (Tổng quan, Docker, Terminal, Ứng dụng, File, Mạng) đang hiển thị dữ liệu của VM này.'
+                      : 'Entire app (Overview, Docker, Terminal, Apps, Files, Network) is now switched to this VM.'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => switchTargetNode('local')}
+                  className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+                >
+                  ← {lang === 'vi' ? 'Quay về máy Local' : 'Back to Local Machine'}
+                </button>
+              </div>
+            )}
 
             {/* Active Tab View (keyed by activeNodeId so switching VMs cleanly reloads each module!) */}
             <React.Fragment key={activeNodeId}>

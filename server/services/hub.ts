@@ -8,6 +8,7 @@ import {
   runLocalDockerAction,
   execLocalNodeCommand,
 } from './cluster.js';
+import { getSystemSnapshot } from './system.js';
 
 const HUB_TOKEN_PATH = path.join(process.cwd(), '.local-hub-token.json');
 export const DEFAULT_HUB_URL =
@@ -26,6 +27,7 @@ export interface HubRemoteNode {
   dockerRunning: number;
   containers: any[];
   images: any[];
+  snapshot?: any;
   lastSeen: number;
   online: boolean;
   viaHub: true;
@@ -58,18 +60,25 @@ export async function regenerateHubToken(): Promise<string> {
   return token;
 }
 
-export async function fetchHubNodes(): Promise<HubRemoteNode[]> {
+let hubNodesCache: { ts: number; nodes: HubRemoteNode[] } = { ts: 0, nodes: [] };
+
+export async function fetchHubNodes(forceFresh = false): Promise<HubRemoteNode[]> {
+  if (!forceFresh && Date.now() - hubNodesCache.ts < 1500 && hubNodesCache.nodes.length > 0) {
+    return hubNodesCache.nodes;
+  }
   try {
     const token = await getOrCreateHubToken();
     const res = await fetch(`${DEFAULT_HUB_URL.replace(/\/$/, '')}/hub/nodes`, {
       headers: { 'x-hub-token': token },
       signal: AbortSignal.timeout(6000),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return hubNodesCache.nodes;
     const data: any = await res.json();
-    return Array.isArray(data.nodes) ? data.nodes : [];
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    hubNodesCache = { ts: Date.now(), nodes };
+    return nodes;
   } catch {
-    return [];
+    return hubNodesCache.nodes;
   }
 }
 
@@ -93,10 +102,13 @@ export async function deleteHubNode(nodeId: string): Promise<boolean> {
 export async function dispatchHubCommand(
   nodeId: string,
   payload: {
-    kind: 'exec' | 'docker_action';
+    kind: 'exec' | 'docker_action' | 'http_proxy';
     command?: string;
     containerId?: string;
     action?: string;
+    method?: string;
+    path?: string;
+    body?: string;
   }
 ): Promise<{ ok: boolean; output: string }> {
   try {
@@ -117,9 +129,9 @@ export async function dispatchHubCommand(
     }
 
     const cmdId = queueData.cmdId;
-    const deadline = Date.now() + 15000;
+    const deadline = Date.now() + 18000;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 450));
       const pollRes = await fetch(`${hubBase}/hub/result/${encodeURIComponent(cmdId)}`, {
         headers: { 'x-hub-token': token },
         signal: AbortSignal.timeout(5000),
@@ -131,9 +143,46 @@ export async function dispatchHubCommand(
         }
       }
     }
-    return { ok: false, output: 'Timed out waiting for remote VM agent to respond (15s).' };
+    return { ok: false, output: 'Timed out waiting for remote VM agent to respond (18s).' };
   } catch (err: any) {
     return { ok: false, output: err?.message || 'Hub command error' };
+  }
+}
+
+export async function proxyHubHttpRequest(
+  nodeId: string,
+  method: string,
+  originalUrl: string,
+  reqBody?: unknown
+): Promise<{ status: number; contentType: string; body: string }> {
+  const serializedBody =
+    method !== 'GET' && method !== 'HEAD' && reqBody !== undefined ? JSON.stringify(reqBody) : undefined;
+  const res = await dispatchHubCommand(nodeId, {
+    kind: 'http_proxy',
+    method,
+    path: originalUrl,
+    body: serializedBody,
+  });
+  if (!res.ok) {
+    return {
+      status: 502,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: res.output || 'Remote VM proxy request failed' }),
+    };
+  }
+  try {
+    const parsed = JSON.parse(res.output);
+    return {
+      status: Number(parsed.status) || 200,
+      contentType: String(parsed.contentType || 'application/json'),
+      body: typeof parsed.body === 'string' ? parsed.body : JSON.stringify(parsed.body ?? {}),
+    };
+  } catch {
+    return {
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ output: res.output }),
+    };
   }
 }
 
@@ -157,9 +206,10 @@ export function startHubAgentLoopIfConfigured() {
 
   const tick = async () => {
     try {
-      const [tele, docker] = await Promise.all([
+      const [tele, docker, snapshot] = await Promise.all([
         getLocalNodeTelemetry(),
         listLocalDockerContainers(),
+        getSystemSnapshot().catch(() => undefined),
       ]);
 
       const hbRes = await fetch(`${hubBase}/hub/heartbeat`, {
@@ -181,6 +231,7 @@ export function startHubAgentLoopIfConfigured() {
           dockerRunning: docker.containers.filter((c) => c.state === 'running').length,
           containers: docker.containers,
           images: docker.images,
+          snapshot,
         }),
         signal: AbortSignal.timeout(8000),
       });
@@ -193,6 +244,37 @@ export function startHubAgentLoopIfConfigured() {
         let result: { ok: boolean; output: string };
         if (cmd.kind === 'docker_action') {
           result = await runLocalDockerAction(String(cmd.containerId || ''), cmd.action);
+        } else if (cmd.kind === 'http_proxy') {
+          try {
+            const localPort = Number(process.env.PORT) || 4000;
+            const targetPath = String(cmd.path || '/api/system/snapshot');
+            if (!targetPath.startsWith('/api/')) {
+              result = { ok: false, output: 'Only /api/* routes are allowed for http_proxy' };
+            } else {
+              const method = String(cmd.method || 'GET').toUpperCase();
+              const localRes = await fetch(`http://127.0.0.1:${localPort}${targetPath}`, {
+                method,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-hub-internal-token': hubToken,
+                },
+                body: method !== 'GET' && method !== 'HEAD' && cmd.body ? String(cmd.body) : undefined,
+                signal: AbortSignal.timeout(12000),
+              });
+              const contentType = localRes.headers.get('content-type') || 'application/json';
+              const bodyText = await localRes.text();
+              result = {
+                ok: true,
+                output: JSON.stringify({
+                  status: localRes.status,
+                  contentType,
+                  body: bodyText.slice(0, 240000),
+                }),
+              };
+            }
+          } catch (err: any) {
+            result = { ok: false, output: err?.message || 'Local http_proxy failed' };
+          }
         } else {
           result = await execLocalNodeCommand(String(cmd.command || ''));
         }
@@ -212,5 +294,5 @@ export function startHubAgentLoopIfConfigured() {
   };
 
   tick();
-  setInterval(tick, 5000);
+  setInterval(tick, 2500);
 }

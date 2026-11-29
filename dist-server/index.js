@@ -14,7 +14,7 @@ import { loadConfig, saveConfig, resetGmailSession, getGmailOAuthUrl, handleGmai
 import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, inspectVpsOverviewViaSsh, listVpsDockerViaSsh, runVpsDockerActionViaSsh, } from './services/vps.js';
 import { getRemoteAccessStatus, startCloudflareTunnel, stopCloudflareTunnel, installCloudflaredTool, } from './services/remoteAccess.js';
 import { loadAlertConfig, saveAlertConfig, getAlertHistory, sendTestAlertEmail, evaluateAlertRules, startAlertMonitorLoop, } from './services/alerts.js';
-import { getOrCreateHubToken, regenerateHubToken, fetchHubNodes, deleteHubNode, dispatchHubCommand, startHubAgentLoopIfConfigured, DEFAULT_HUB_URL, } from './services/hub.js';
+import { getOrCreateHubToken, regenerateHubToken, fetchHubNodes, deleteHubNode, dispatchHubCommand, proxyHubHttpRequest, startHubAgentLoopIfConfigured, DEFAULT_HUB_URL, } from './services/hub.js';
 import { listUptimeMonitors, saveUptimeMonitor, togglePauseUptimeMonitor, deleteUptimeMonitor, checkSingleMonitor, startUptimeMonitorLoop, } from './services/uptime.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
@@ -52,6 +52,59 @@ app.use('/api', async (req, res, next) => {
         return next();
     }
     try {
+        // Auto-Join Zero-Port VM (hub-*) full-app transparent proxy
+        if (targetNodeId.startsWith('hub-')) {
+            if (req.method === 'GET' && req.path === '/system/snapshot') {
+                const hubNodes = await fetchHubNodes();
+                const hubNode = hubNodes.find((h) => h.nodeId === targetNodeId);
+                if (!hubNode) {
+                    return res.status(404).json({ error: `Auto-Join VM not found: ${targetNodeId}` });
+                }
+                if (hubNode.snapshot && hubNode.snapshot.cpu) {
+                    return res.json(hubNode.snapshot);
+                }
+                // Fallback snapshot for older agent containers before image upgrade
+                return res.json({
+                    timestamp: hubNode.lastSeen || Date.now(),
+                    hostname: hubNode.hostname || hubNode.name,
+                    platform: hubNode.platform || 'linux',
+                    distro: `${hubNode.platform || 'Linux'} (Auto-Join VM)`,
+                    release: '',
+                    arch: hubNode.arch || 'x64',
+                    uptimeSeconds: 0,
+                    cpu: {
+                        brand: `${hubNode.arch || 'x64'} VM`,
+                        cores: 2,
+                        speed: 0,
+                        currentLoad: Number(hubNode.cpuLoad) || 0,
+                        coreLoads: [Number(hubNode.cpuLoad) || 0],
+                    },
+                    memory: {
+                        total: 4 * 1024 ** 3,
+                        used: Math.round(((Number(hubNode.ramPercent) || 0) / 100) * 4 * 1024 ** 3),
+                        free: Math.round(((100 - (Number(hubNode.ramPercent) || 0)) / 100) * 4 * 1024 ** 3),
+                        usagePercent: Number(hubNode.ramPercent) || 0,
+                    },
+                    battery: { hasBattery: false, percent: 100, isCharging: true, timeRemaining: 0 },
+                    disks: [
+                        {
+                            fs: '/dev/root',
+                            mount: '/',
+                            type: 'ext4',
+                            size: 100 * 1024 ** 3,
+                            used: Math.round(((Number(hubNode.diskPercent) || 0) / 100) * 100 * 1024 ** 3),
+                            available: Math.round(((100 - (Number(hubNode.diskPercent) || 0)) / 100) * 100 * 1024 ** 3),
+                            usePercent: Number(hubNode.diskPercent) || 0,
+                        },
+                    ],
+                    networkTraffic: { rxSec: 0, txSec: 0 },
+                });
+            }
+            const proxied = await proxyHubHttpRequest(targetNodeId, req.method, req.originalUrl, req.body);
+            res.status(proxied.status);
+            res.setHeader('Content-Type', proxied.contentType);
+            return res.send(proxied.body);
+        }
         const nodes = await listClusterNodes();
         const node = nodes.find((n) => n.id === targetNodeId);
         if (!node) {
@@ -782,7 +835,20 @@ app.post('/api/cluster/nodes/:id/docker/images/remove', async (req, res) => {
         const result = await removeLocalDockerImages(Array.isArray(imageIds) ? imageIds : [], Boolean(force));
         return res.json(result);
     }
-    res.status(400).json({ ok: false, output: 'Batch image removal is supported on local host node.' });
+    if (req.params.id.startsWith('hub-')) {
+        const cleanIds = (Array.isArray(imageIds) ? imageIds : [])
+            .map((id) => String(id || '').replace(/[^a-zA-Z0-9._:/@-]/g, ''))
+            .filter(Boolean);
+        if (cleanIds.length === 0)
+            return res.json({ ok: false, output: 'No valid image IDs provided.' });
+        const flag = force ? '-f ' : '';
+        const result = await dispatchHubCommand(req.params.id, {
+            kind: 'exec',
+            command: `docker rmi ${flag}${cleanIds.join(' ')}`,
+        });
+        return res.json(result);
+    }
+    res.status(400).json({ ok: false, output: 'Batch image removal is supported on local & Auto-Join VM nodes.' });
 });
 app.post('/api/cluster/nodes/:id/docker/images/prune', async (req, res) => {
     recordAuditEvent('docker', 'prune_unused_images', req.params.id, 'ok');
@@ -790,7 +856,14 @@ app.post('/api/cluster/nodes/:id/docker/images/prune', async (req, res) => {
         const result = await pruneUnusedLocalDockerImages();
         return res.json(result);
     }
-    res.status(400).json({ ok: false, output: 'Image prune is supported on local host node.' });
+    if (req.params.id.startsWith('hub-')) {
+        const result = await dispatchHubCommand(req.params.id, {
+            kind: 'exec',
+            command: 'docker image prune -a -f',
+        });
+        return res.json(result);
+    }
+    res.status(400).json({ ok: false, output: 'Image prune is supported on local & Auto-Join VM nodes.' });
 });
 app.post('/api/cluster/broadcast', async (req, res) => {
     const { nodeIds, command } = req.body;

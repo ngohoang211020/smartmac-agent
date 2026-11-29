@@ -27,6 +27,173 @@ function getShellSpec(command: string): { file: string; args: string[] } {
   return { file: shell, args: ['-lc', command] };
 }
 
+const SUBCOMMAND_SUGGESTIONS: Record<string, string[]> = {
+  docker: [
+    'ps', 'images', 'compose', 'logs', 'exec', 'start', 'stop', 'restart',
+    'rm', 'rmi', 'build', 'pull', 'push', 'stats', 'inspect', 'network', 'volume', 'system',
+  ],
+  'docker compose': ['up -d', 'down', 'ps', 'logs -f', 'restart', 'build', 'pull', 'exec', 'config'],
+  git: [
+    'status', 'log', 'diff', 'add', 'commit', 'push', 'pull', 'checkout',
+    'branch', 'switch', 'merge', 'rebase', 'stash', 'fetch', 'clone', 'reset',
+  ],
+  npm: ['run', 'install', 'test', 'start', 'build', 'ci', 'audit', 'outdated', 'list'],
+  kubectl: ['get', 'describe', 'logs', 'exec', 'apply', 'delete', 'pods', 'services', 'nodes'],
+};
+
+let cachedPathCommands: string[] | null = null;
+function getAvailableCommands(): string[] {
+  if (cachedPathCommands) return cachedPathCommands;
+  const cmdSet = new Set<string>([
+    'cd', 'clear', 'pwd', 'ls', 'll', 'cat', 'head', 'tail', 'grep', 'find', 'mkdir', 'rm', 'cp', 'mv',
+    'touch', 'chmod', 'chown', 'ln', 'tar', 'zip', 'unzip', 'curl', 'wget', 'ping', 'dig', 'lsof',
+    'ps', 'kill', 'top', 'df', 'du', 'uptime', 'whoami', 'env', 'echo', 'date', 'which', 'history',
+    'docker', 'git', 'npm', 'npx', 'node', 'python3', 'ssh', 'scp', 'brew', 'code', 'open', 'vim', 'nano',
+  ]);
+  const binDirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
+  for (const dir of binDirs) {
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (name && !name.startsWith('.')) cmdSet.add(name);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  cachedPathCommands = Array.from(cmdSet).sort();
+  return cachedPathCommands;
+}
+
+function longestCommonPrefix(items: string[]): string {
+  if (items.length === 0) return '';
+  let prefix = items[0];
+  for (let i = 1; i < items.length; i++) {
+    while (!items[i].startsWith(prefix) && prefix.length > 0) {
+      prefix = prefix.slice(0, -1);
+    }
+  }
+  return prefix;
+}
+
+function computeTabCompletion(
+  rawInput: string,
+  cwd: string,
+  homeDir: string
+): { replacement: string; suggestions: string[] } {
+  const endsWithSpace = /\s$/.test(rawInput);
+  const trimmedLeft = rawInput.trimStart();
+  if (!trimmedLeft) {
+    return {
+      replacement: rawInput,
+      suggestions: ['docker', 'git', 'ls', 'cd', 'pwd', 'npm', 'lsof', 'df', 'uptime', 'clear'],
+    };
+  }
+
+  const tokens = trimmedLeft.split(/\s+/);
+
+  // 1. Subcommand completion for `docker <tab>`, `docker compose <tab>`, `git <tab>`, `npm <tab>`
+  const twoWordCmd = tokens.length >= 2 ? `${tokens[0]} ${tokens[1]}` : '';
+  if (tokens.length === 2 && endsWithSpace && SUBCOMMAND_SUGGESTIONS[twoWordCmd]) {
+    return { replacement: rawInput, suggestions: SUBCOMMAND_SUGGESTIONS[twoWordCmd] };
+  }
+  if (tokens.length === 3 && !endsWithSpace && SUBCOMMAND_SUGGESTIONS[twoWordCmd]) {
+    const partial = tokens[2];
+    const matches = SUBCOMMAND_SUGGESTIONS[twoWordCmd].filter((s) => s.startsWith(partial));
+    if (matches.length === 1) {
+      return { replacement: `${twoWordCmd} ${matches[0]} `, suggestions: matches };
+    }
+    if (matches.length > 1) {
+      const lcp = longestCommonPrefix(matches);
+      return { replacement: `${twoWordCmd} ${lcp}`, suggestions: matches };
+    }
+  }
+  if (tokens.length === 1 && endsWithSpace && SUBCOMMAND_SUGGESTIONS[tokens[0]]) {
+    return { replacement: rawInput, suggestions: SUBCOMMAND_SUGGESTIONS[tokens[0]] };
+  }
+  if (tokens.length === 2 && !endsWithSpace && SUBCOMMAND_SUGGESTIONS[tokens[0]]) {
+    const partial = tokens[1];
+    const matches = SUBCOMMAND_SUGGESTIONS[tokens[0]].filter((s) => s.startsWith(partial));
+    if (matches.length === 1) {
+      return { replacement: `${tokens[0]} ${matches[0]} `, suggestions: matches };
+    }
+    if (matches.length > 1) {
+      const lcp = longestCommonPrefix(matches);
+      return { replacement: `${tokens[0]} ${lcp}`, suggestions: matches };
+    }
+  }
+
+  // 2. First token command completion (unless it's a path like ./script or /usr/...)
+  if (tokens.length === 1 && !endsWithSpace && !tokens[0].includes('/') && !tokens[0].startsWith('.')) {
+    const partial = tokens[0];
+    const matches = getAvailableCommands().filter((c) => c.startsWith(partial)).slice(0, 36);
+    if (matches.length === 1) {
+      return { replacement: `${matches[0]} `, suggestions: matches };
+    }
+    if (matches.length > 1) {
+      const lcp = longestCommonPrefix(matches);
+      return { replacement: lcp || rawInput, suggestions: matches };
+    }
+    return { replacement: rawInput, suggestions: [] };
+  }
+
+  // 3. File / Directory path completion for the last token
+  const lastToken = endsWithSpace ? '' : tokens[tokens.length - 1];
+  const prefixBeforeLast = endsWithSpace
+    ? rawInput
+    : rawInput.slice(0, rawInput.length - lastToken.length);
+
+  let dirPart = '';
+  let basePart = lastToken;
+  const lastSlash = lastToken.lastIndexOf('/');
+  if (lastSlash >= 0) {
+    dirPart = lastToken.slice(0, lastSlash + 1);
+    basePart = lastToken.slice(lastSlash + 1);
+  }
+
+  let resolveDir = cwd;
+  if (dirPart === '~/' || dirPart.startsWith('~/')) {
+    resolveDir = path.join(homeDir, dirPart.slice(2));
+  } else if (dirPart.startsWith('/')) {
+    resolveDir = dirPart;
+  } else if (dirPart) {
+    resolveDir = path.resolve(cwd, dirPart);
+  }
+
+  try {
+    const entries = fs.readdirSync(resolveDir, { withFileTypes: true });
+    const showHidden = basePart.startsWith('.');
+    const matches = entries
+      .filter((e) => (showHidden || !e.name.startsWith('.')) && e.name.startsWith(basePart))
+      .map((e) => {
+        const suffix = e.isDirectory() ? '/' : '';
+        const escaped = e.name.includes(' ') ? `"${dirPart}${e.name}${suffix}"` : `${dirPart}${e.name}${suffix}`;
+        return { display: `${e.name}${suffix}`, full: escaped, isDir: e.isDirectory() };
+      })
+      .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.display.localeCompare(b.display))
+      .slice(0, 36);
+
+    if (matches.length === 1) {
+      const m = matches[0];
+      const trailing = m.isDir ? '' : ' ';
+      return {
+        replacement: `${prefixBeforeLast}${m.full}${trailing}`,
+        suggestions: [m.display],
+      };
+    }
+    if (matches.length > 1) {
+      const lcp = longestCommonPrefix(matches.map((m) => m.full));
+      return {
+        replacement: lcp.length > lastToken.length ? `${prefixBeforeLast}${lcp}` : rawInput,
+        suggestions: matches.map((m) => m.display),
+      };
+    }
+  } catch {
+    // ignore unreadable dir
+  }
+
+  return { replacement: rawInput, suggestions: [] };
+}
+
 export function attachTerminalSession(ws: WebSocket) {
   const homeDir = os.homedir();
   let cwd = homeDir;
@@ -102,6 +269,16 @@ export function attachTerminalSession(ws: WebSocket) {
       if (activeChild && activeChild.stdin && !activeChild.stdin.destroyed) {
         activeChild.stdin.end();
       }
+      return;
+    }
+
+    if (msg.type === 'complete') {
+      const result = computeTabCompletion(String(msg.input || ''), cwd, homeDir);
+      send({
+        type: 'complete',
+        replacement: result.replacement,
+        suggestions: result.suggestions,
+      });
       return;
     }
 

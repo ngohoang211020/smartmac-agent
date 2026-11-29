@@ -48,6 +48,8 @@ export function WebTerminalPage({
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState<number>(-1);
   const [copied, setCopied] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestionIdx, setSuggestionIdx] = useState<number>(-1);
 
   const wsRef = useRef<WebSocket | null>(null);
   const nextIdRef = useRef(1);
@@ -109,6 +111,18 @@ export function WebTerminalPage({
           appendLine('stdout', msg.data || '');
         } else if (msg.type === 'stderr') {
           appendLine('stderr', msg.data || '');
+        } else if (msg.type === 'complete') {
+          const list: string[] = Array.isArray(msg.suggestions) ? msg.suggestions : [];
+          if (typeof msg.replacement === 'string') {
+            setInput(msg.replacement);
+          }
+          if (list.length <= 1) {
+            setSuggestions([]);
+            setSuggestionIdx(-1);
+          } else {
+            setSuggestions(list);
+            setSuggestionIdx(-1);
+          }
         } else if (msg.type === 'exit') {
           setRunning(false);
           if (msg.cwd) setCwd(msg.cwd);
@@ -184,7 +198,52 @@ export function WebTerminalPage({
     }
   };
 
+  const applySuggestion = (item: string) => {
+    const endsWithSpace = /\s$/.test(input);
+    const trimmed = input.trimEnd();
+    let nextInput = '';
+    if (!input.trim()) {
+      nextInput = `${item}${item.endsWith('/') ? '' : ' '}`;
+    } else if (endsWithSpace) {
+      nextInput = `${input}${item}${item.endsWith('/') ? '' : ' '}`;
+    } else {
+      const lastSpace = trimmed.lastIndexOf(' ');
+      const prefix = lastSpace >= 0 ? trimmed.slice(0, lastSpace + 1) : '';
+      const lastToken = lastSpace >= 0 ? trimmed.slice(lastSpace + 1) : trimmed;
+      const lastSlash = lastToken.lastIndexOf('/');
+      const dirPart = lastSlash >= 0 ? lastToken.slice(0, lastSlash + 1) : '';
+      const fullItem = item.includes(' ') && !item.startsWith('"') ? `"${dirPart}${item}"` : `${dirPart}${item}`;
+      nextInput = `${prefix}${fullItem}${item.endsWith('/') ? '' : ' '}`;
+    }
+    setInput(nextInput);
+    if (!item.endsWith('/')) {
+      setSuggestions([]);
+      setSuggestionIdx(-1);
+    }
+    inputRef.current?.focus();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (running || !connected) return;
+      if (suggestions.length > 1) {
+        const nextIdx = (suggestionIdx + 1) % suggestions.length;
+        setSuggestionIdx(nextIdx);
+        applySuggestion(suggestions[nextIdx]);
+        return;
+      }
+      wsRef.current?.send(JSON.stringify({ type: 'complete', input }));
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (suggestions.length > 0) {
+        e.preventDefault();
+        setSuggestions([]);
+        setSuggestionIdx(-1);
+      }
+      return;
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'c') {
       if (running) {
         e.preventDefault();
@@ -383,6 +442,38 @@ export function WebTerminalPage({
           })}
         </div>
 
+        {/* Tab Autocomplete Suggestions Bar */}
+        {suggestions.length > 0 && !running && (
+          <div className="px-4 py-2 bg-[#111827] border-t border-slate-800 flex flex-wrap items-center gap-1.5 max-h-28 overflow-y-auto">
+            <span className="text-[10px] font-sans font-bold uppercase text-slate-400 mr-1">
+              Tab ({suggestions.length}):
+            </span>
+            {suggestions.map((s, idx) => {
+              const isDir = s.endsWith('/');
+              const isSelected = idx === suggestionIdx;
+              return (
+                <button
+                  key={`${s}-${idx}`}
+                  type="button"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    applySuggestion(s);
+                  }}
+                  className={`px-2 py-0.5 rounded font-mono text-[11px] transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#F26522] text-white font-bold'
+                      : isDir
+                      ? 'bg-sky-950/70 text-sky-300 hover:bg-sky-900 border border-sky-800/60'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700'
+                  }`}
+                >
+                  {s}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Interactive Command Input Prompt */}
         <div className="px-4 py-3 bg-[#0F172A] border-t border-slate-800 flex items-center gap-2 font-mono text-xs">
           <span className="text-[#F26522] font-bold shrink-0 select-none">
@@ -393,7 +484,13 @@ export function WebTerminalPage({
             type="text"
             autoFocus
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              if (suggestions.length > 0) {
+                setSuggestions([]);
+                setSuggestionIdx(-1);
+              }
+            }}
             onKeyDown={handleKeyDown}
             placeholder={
               running
@@ -401,8 +498,8 @@ export function WebTerminalPage({
                   ? 'Gõ input gửi vào tiến trình đang chạy (hoặc Ctrl+C để dừng)...'
                   : 'Send stdin to running process (or press Ctrl+C to stop)...'
                 : isVi
-                ? 'Gõ lệnh tại đây (vd: docker ps, ls -la, git status) rồi nhấn Enter...'
-                : 'Type a command (e.g. docker ps, ls -la, git status) and press Enter...'
+                ? 'Gõ lệnh (nhấn Tab để gợi ý lệnh & thư mục, Enter để chạy)...'
+                : 'Type a command (press Tab to autocomplete commands & paths, Enter to run)...'
             }
             className="flex-1 bg-transparent text-white placeholder:text-slate-500 focus:outline-none"
           />

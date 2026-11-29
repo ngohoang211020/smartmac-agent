@@ -1,7 +1,6 @@
 export interface Env {
-  BREVO_API_KEY: string;
-  SENDER_EMAIL: string; // Verified sender email in your Brevo account (e.g. alerts@yourdomain.com or your Gmail verified in Brevo)
-  SENDER_NAME?: string;
+  RESEND_API_KEY: string;
+  SENDER_EMAIL?: string; // Optional verified domain email (defaults to "SmartMac Alerts <onboarding@resend.dev>")
   RELAY_ACCESS_KEY?: string; // Optional shared key if you want private relay
 }
 
@@ -164,14 +163,14 @@ export default {
       return jsonResponse({
         ok: true,
         service: 'smartmac-alert-relay',
-        provider: 'brevo',
-        configured: Boolean(env.BREVO_API_KEY && env.SENDER_EMAIL),
+        provider: 'resend',
+        configured: Boolean(env.RESEND_API_KEY),
       });
     }
 
     if (request.method === 'POST' && url.pathname === '/api/send-alert') {
-      if (!env.BREVO_API_KEY || !env.SENDER_EMAIL) {
-        return jsonResponse({ ok: false, message: 'Relay server missing BREVO_API_KEY or SENDER_EMAIL secret.' }, 500);
+      if (!env.RESEND_API_KEY) {
+        return jsonResponse({ ok: false, message: 'Relay server missing RESEND_API_KEY secret.' }, 500);
       }
 
       if (env.RELAY_ACCESS_KEY) {
@@ -200,32 +199,29 @@ export default {
 
       const severityLabel = (payload.severity || 'info').toUpperCase();
       const subject = `[SmartMac ${severityLabel}] ${String(payload.rule || 'System Alert').slice(0, 80)}`;
-      const htmlContent = renderSmartMacAlertHtml(payload);
+      const html = renderSmartMacAlertHtml(payload);
+      const from = env.SENDER_EMAIL || 'SmartMac Alerts <onboarding@resend.dev>';
 
-      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+      const resendRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          'api-key': env.BREVO_API_KEY,
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
           'Content-Type': 'application/json',
-          Accept: 'application/json',
         },
         body: JSON.stringify({
-          sender: {
-            name: env.SENDER_NAME || 'SmartMac DevOps Alerts',
-            email: env.SENDER_EMAIL,
-          },
-          to: [{ email: to }],
+          from,
+          to: [to],
           subject,
-          htmlContent,
+          html,
         }),
       });
 
-      if (!brevoRes.ok) {
-        const errText = await brevoRes.text();
-        return jsonResponse({ ok: false, message: `Brevo API error (${brevoRes.status}): ${errText.slice(0, 200)}` }, 502);
+      if (!resendRes.ok) {
+        const errText = await resendRes.text();
+        return jsonResponse({ ok: false, message: `Resend API error (${resendRes.status}): ${errText.slice(0, 200)}` }, 502);
       }
 
-      return jsonResponse({ ok: true, message: `Alert email sent via SmartMac Brevo Relay to ${to}` });
+      return jsonResponse({ ok: true, message: `Alert email sent via SmartMac Resend Relay to ${to}` });
     }
 
     return jsonResponse({ ok: false, message: 'Not found' }, 404);

@@ -443,7 +443,7 @@ export function AlertsPage({
                   config.deliveryMode === 'relay' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
                 }`}
               >
-                🚀 {isVi ? 'SmartMac Relay (Brevo — Không cần đăng nhập Gmail)' : 'SmartMac Relay (Brevo — Zero Setup)'}
+                🚀 {isVi ? 'SmartMac Relay (Resend — Không cần đăng nhập Gmail)' : 'SmartMac Relay (Resend — Zero Setup)'}
               </button>
               <button
                 type="button"

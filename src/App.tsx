@@ -52,6 +52,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   BookOpen,
+  Server,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
 import { DockerComposePage } from './components/DockerComposePage';

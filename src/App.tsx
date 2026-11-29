@@ -1194,6 +1194,27 @@ export default function App() {
               >
                 {lang === 'vi' ? 'Mở Khóa Hệ Thống' : 'Unlock Dashboard'}
               </button>
+
+              <details className="text-left pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                <summary className="cursor-pointer font-semibold text-slate-500 hover:text-[#F26522] text-center list-none">
+                  {lang === 'vi' ? 'Quên mã PIN?' : 'Forgot Admin PIN?'}
+                </summary>
+                <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 leading-relaxed">
+                  <p>
+                    {lang === 'vi'
+                      ? 'Vì lý do bảo mật, bạn chỉ có thể gỡ PIN trực tiếp từ máy chủ chạy SmartMac bằng cách xóa file sau rồi khởi động lại app:'
+                      : 'For security, reset your PIN directly on the host machine by deleting this file and restarting SmartMac:'}
+                  </p>
+                  <code className="block p-2 rounded-lg bg-slate-900 text-emerald-300 font-mono text-[10px] break-all">
+                    rm -f .local-security.json
+                  </code>
+                  <p className="text-[10px] text-slate-400">
+                    {lang === 'vi'
+                      ? '(Docker: xóa ./smartmac-data/.local-security.json rồi docker compose restart. Không mất các cấu hình khác.)'
+                      : '(Docker: delete ./smartmac-data/.local-security.json and restart. All other settings stay intact.)'}
+                  </p>
+                </div>
+              </details>
             </form>
           </div>
         )}

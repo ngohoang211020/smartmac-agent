@@ -56,7 +56,7 @@ export function ClusterFleetPage({
   const [nodeTags, setNodeTags] = useState('Ubuntu, Docker');
   const [copiedDeploy, setCopiedDeploy] = useState(false);
   const [deployMethod, setDeployMethod] = useState<'dockerhub' | 'source'>('dockerhub');
-  const [dockerHubImage, setDockerHubImage] = useState('ngohoang211020/smartmac-agent:latest');
+  const [dockerHubImage, setDockerHubImage] = useState('211020/smartmac-agent:latest');
 
   // Broadcast Command State
   const [broadcastCmd, setBroadcastCmd] = useState('uptime && free -h && df -h /');
@@ -155,7 +155,7 @@ export function ClusterFleetPage({
   };
 
   const activeSecretPreview = nodeSecret.trim() || 'change-me-secret';
-  const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || 'ngohoang211020/smartmac-agent:latest'}`;
+  const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || '211020/smartmac-agent:latest'}`;
   const sourceCloneCmd = `git clone https://github.com/ngohoang211020/smartmac-agent.git && cd smartmac-agent && SMARTMAC_NODE_SECRET="${activeSecretPreview}" docker compose up -d`;
   const vmDockerDeployCmd = deployMethod === 'dockerhub' ? dockerHubRunCmd : sourceCloneCmd;
 

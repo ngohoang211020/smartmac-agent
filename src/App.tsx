@@ -53,6 +53,7 @@ import {
   PanelLeftOpen,
   BookOpen,
   Server,
+  Menu,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
 import { DockerComposePage } from './components/DockerComposePage';
@@ -325,6 +326,11 @@ export default function App() {
     return localStorage.getItem('smartmac_sidebar_collapsed') === '1';
   });
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [activeTab]);
 
   useEffect(() => {
     localStorage.setItem('smartmac_sidebar_width', String(sidebarWidth));
@@ -523,12 +529,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex">
-      {/* LEFT SIDEBAR — Resizable & Collapsible */}
+      {/* MOBILE DRAWER BACKDROP */}
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs md:hidden"
+        />
+      )}
+
+      {/* LEFT SIDEBAR — Resizable & Collapsible on Desktop, Slide-Over Drawer on Mobile */}
       <aside
-        style={{ width: sidebarCollapsed ? 72 : sidebarWidth }}
-        className="relative bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 sticky top-0 h-screen overflow-y-auto overflow-x-hidden transition-[width] duration-75"
+        style={{ width: mobileNavOpen ? 276 : sidebarCollapsed ? 72 : sidebarWidth }}
+        className={`${
+          mobileNavOpen ? 'fixed inset-y-0 left-0 z-50 flex shadow-2xl' : 'hidden'
+        } md:flex md:sticky md:top-0 md:z-auto relative bg-white border-r border-slate-200 flex-col justify-between shrink-0 h-screen overflow-y-auto overflow-x-hidden transition-[width] duration-75`}
       >
-        {/* Draggable Right-Edge Resize Handle */}
+        {/* Draggable Right-Edge Resize Handle (Desktop only) */}
         <div
           onMouseDown={() => setIsResizingSidebar(true)}
           onDoubleClick={() => {
@@ -540,7 +556,7 @@ export default function App() {
               ? 'Kéo để chỉnh độ rộng Sidebar (nhấp đúp để đặt lại mặc định)'
               : 'Drag to resize sidebar (double-click to reset)'
           }
-          className={`absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-30 transition-colors ${
+          className={`hidden md:block absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-30 transition-colors ${
             isResizingSidebar ? 'bg-[#F26522]' : 'hover:bg-[#F26522]/60'
           }`}
         />
@@ -854,10 +870,25 @@ export default function App() {
 
       {/* MAIN COLUMN */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* TOP HEADER BAR — SmartHR Light Style + ENG/VN Language Switcher */}
-        <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3">
-            <div className="relative w-72">
+        {/* TOP HEADER BAR — SmartHR Light Style + Mobile Responsive */}
+        <header className="h-14 md:h-16 bg-white border-b border-slate-200 px-3 sm:px-4 md:px-6 flex items-center justify-between sticky top-0 z-20 gap-2">
+          <div className="flex items-center gap-2 md:gap-3 min-w-0">
+            {/* Mobile Hamburger + Mini Brand */}
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              className="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex md:hidden items-center gap-1.5 min-w-0">
+              <img src="/logo.svg" alt="SmartMac" className="w-6 h-6 rounded-md shrink-0" />
+              <span className="text-base font-extrabold tracking-tight text-slate-900 truncate">
+                Smart<span className="text-[#F26522]">Mac</span>
+              </span>
+            </div>
+
+            <div className="relative w-72 hidden md:block">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -877,14 +908,14 @@ export default function App() {
             </div>
             <button
               onClick={() => setActiveTab('apps')}
-              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+              className="hidden md:flex p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
               title={t.applications}
             >
               <LayoutGrid className="w-4 h-4" />
             </button>
             <button
               onClick={() => setInstallModalOpen(true)}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
               title="1-Command Open Source CLI"
             >
               <Terminal className="w-3.5 h-3.5 text-[#F26522]" />
@@ -1261,7 +1292,7 @@ export default function App() {
 
         {/* PAGE CONTENT + OPTIONAL AI DRAWER */}
         <div className="flex-1 flex overflow-hidden">
-          <main className="flex-1 overflow-y-auto p-6 space-y-5">
+          <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 pb-24 md:pb-6 space-y-4 md:space-y-5">
             {/* HIGHLIGHTED GLOBAL VM / MACHINE SWITCHER BAR — always at the very top */}
             <div
               className={`rounded-2xl px-4 py-3 transition-all flex flex-wrap items-center justify-between gap-3 ${
@@ -1514,6 +1545,42 @@ export default function App() {
 
           {agentOpen && <AIAgentDrawer t={t} lang={lang} onClose={() => setAgentOpen(false)} onToast={showToast} />}
         </div>
+
+        {/* MOBILE BOTTOM NAVIGATION BAR (Thumb-friendly native app feel on iPhone / Android) */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          {(
+            [
+              { id: 'overview', icon: Activity, label: lang === 'vi' ? 'Tổng quan' : 'Overview' },
+              { id: 'docker', icon: Box, label: 'Docker' },
+              { id: 'terminal', icon: Terminal, label: 'Terminal' },
+              { id: 'cluster', icon: Globe, label: lang === 'vi' ? 'Cụm VM' : 'VMs' },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+                  isActive ? 'text-[#F26522] bg-orange-50' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            onClick={() => setMobileNavOpen(true)}
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+              mobileNavOpen ? 'text-[#F26522] bg-orange-50' : 'text-slate-500'
+            }`}
+          >
+            <Menu className="w-4 h-4" />
+            <span>{lang === 'vi' ? 'Thêm' : 'More'}</span>
+          </button>
+        </nav>
       </div>
     </div>
   );

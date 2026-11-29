@@ -341,6 +341,43 @@ export function RemoteAccessPage({
           <ExternalLink className="w-3 h-3" />
         </a>
       </div>
+
+      {/* CARD 3: INSTALL SMARTMAC AS MOBILE APP (iOS & Android PWA) */}
+      <div className="bg-gradient-to-r from-[#1B2537] to-slate-900 text-white p-5 rounded-xl border border-slate-700 shadow-sm space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#F26522]/20 text-[#F26522] flex items-center justify-center shrink-0">
+            <Smartphone className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-sm font-extrabold">
+              {isVi ? 'Cài SmartMac Thành App Điện Thoại (iPhone & Android)' : 'Install SmartMac on iPhone & Android (Mobile App)'}
+            </div>
+            <p className="text-xs text-slate-300 mt-0.5">
+              {isVi
+                ? 'Hỗ trợ đầy đủ giao diện Mobile + Thanh điều hướng dưới cùng + Chuyển VM 1 chạm — không cần tải qua App Store.'
+                : 'Full mobile-responsive UI with bottom navigation bar and 1-tap VM switching — installs directly to your Home Screen.'}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-1">
+            <div className="font-bold text-amber-300">iPhone / iPad (Safari)</div>
+            <ol className="list-decimal list-inside text-slate-300 space-y-1 text-[11px]">
+              <li>{isVi ? 'Mở link HTTPS ở trên (hoặc link Tailscale) bằng Safari.' : 'Open the HTTPS link above (or Tailscale URL) in Safari.'}</li>
+              <li>{isVi ? 'Nhấn nút Chia sẻ (↑) → chọn "Thêm vào MH chính" (Add to Home Screen).' : 'Tap the Share icon → "Add to Home Screen".'}</li>
+              <li>{isVi ? 'Mở icon SmartMac ngoài màn hình chính ở chế độ toàn màn hình!' : 'Launch SmartMac full-screen from your Home Screen!'}</li>
+            </ol>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-1">
+            <div className="font-bold text-emerald-300">Android (Chrome)</div>
+            <ol className="list-decimal list-inside text-slate-300 space-y-1 text-[11px]">
+              <li>{isVi ? 'Mở link HTTPS ở trên (hoặc link Tailscale) bằng Chrome.' : 'Open the HTTPS link above (or Tailscale URL) in Chrome.'}</li>
+              <li>{isVi ? 'Nhấn menu ⋮ góc trên phải → chọn "Cài đặt ứng dụng" (Install app).' : 'Tap the ⋮ menu → "Install app".'}</li>
+              <li>{isVi ? 'SmartMac sẽ xuất hiện như app native với đầy đủ điều khiển Docker & VM.' : 'SmartMac installs as a native-feel app with full Docker & VM controls.'}</li>
+            </ol>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

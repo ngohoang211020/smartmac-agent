@@ -129,7 +129,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'apps' | 'files' | 'network' | 'social' | 'vps' | 'cluster' | 'media' | 'cameras';
+type ActiveTab = 'overview' | 'apps' | 'files' | 'network' | 'social' | 'vps' | 'cluster' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -447,236 +447,150 @@ export default function App() {
             </span>
           </div>
 
-          <div className="p-3.5 space-y-4">
-            {/* SECTION 1: CORE NAVIGATION DROPDOWNS */}
+          <div className="p-3.5 space-y-5">
+            {/* SECTION 1: MY COMPUTER (Clean, Direct, Zero-Clutter Navigation) */}
             <div>
               <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {t.mainMenu}
+                {lang === 'vi' ? 'MÁY TÍNH CỦA TÔI' : 'MY COMPUTER'}
               </div>
-
-              <div className="space-y-1.5">
-                {/* Group 1: System & Hardware Monitor */}
-                <div>
-                  <button
-                    onClick={() => toggleMenuGroup('monitor')}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      activeTab === 'overview' || activeTab === 'apps'
-                        ? 'bg-orange-50/80 text-[#F26522]'
-                        : 'text-slate-700 hover:bg-slate-100/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Cpu className="w-4 h-4 shrink-0" />
-                      <span>{lang === 'vi' ? 'Hệ thống & Phần cứng' : 'System & Hardware'}</span>
-                    </div>
-                    {openMenuGroups.monitor ? (
-                      <ChevronUp className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    )}
-                  </button>
-
-                  {openMenuGroups.monitor && (
-                    <div className="ml-4 pl-2.5 mt-1 border-l border-slate-200 space-y-0.5">
-                      <SubMenuItem
-                        active={activeTab === 'overview'}
-                        onClick={() => setActiveTab('overview')}
-                        label={t.systemDashboard}
-                        badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'apps'}
-                        onClick={() => setActiveTab('apps')}
-                        label={t.appsProcesses}
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'media'}
-                        onClick={() => setActiveTab('media')}
-                        label={t.mediaStudio}
-                        badge="REC"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Group 2: Storage & Network */}
-                <div>
-                  <button
-                    onClick={() => toggleMenuGroup('workspace')}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      activeTab === 'files' || activeTab === 'network'
-                        ? 'bg-orange-50/80 text-[#F26522]'
-                        : 'text-slate-700 hover:bg-slate-100/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <FolderOpen className="w-4 h-4 shrink-0" />
-                      <span>{lang === 'vi' ? 'Tệp tin & Kết nối Mạng' : 'Files & Network'}</span>
-                    </div>
-                    {openMenuGroups.workspace ? (
-                      <ChevronUp className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    )}
-                  </button>
-
-                  {openMenuGroups.workspace && (
-                    <div className="ml-4 pl-2.5 mt-1 border-l border-slate-200 space-y-0.5">
-                      <SubMenuItem
-                        active={activeTab === 'files'}
-                        onClick={() => setActiveTab('files')}
-                        label={t.filesFolders}
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'network'}
-                        onClick={() => setActiveTab('network')}
-                        label={t.wifiNetwork}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Group 3: Cloud, Gmail & Remote VPS */}
-                <div>
-                  <button
-                    onClick={() => toggleMenuGroup('cloud')}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      activeTab === 'social' || activeTab === 'vps'
-                        ? 'bg-orange-50/80 text-[#F26522]'
-                        : 'text-slate-700 hover:bg-slate-100/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Globe className="w-4 h-4 shrink-0" />
-                      <span>{lang === 'vi' ? 'Cloud, Gmail & VPS' : 'Cloud, Gmail & VPS'}</span>
-                    </div>
-                    {openMenuGroups.cloud ? (
-                      <ChevronUp className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    )}
-                  </button>
-
-                  {openMenuGroups.cloud && (
-                    <div className="ml-4 pl-2.5 mt-1 border-l border-slate-200 space-y-0.5">
-                      <SubMenuItem
-                        active={activeTab === 'social'}
-                        onClick={() => setActiveTab('social')}
-                        label={t.gmailFacebook}
-                        badge={unread3d.unreadCount > 0 ? String(unread3d.unreadCount) : 'OAuth2'}
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'cluster'}
-                        onClick={() => setActiveTab('cluster')}
-                        label={t.clusterOrchestrator}
-                        badge={clusterNodes.length > 0 ? String(clusterNodes.length) : 'VM'}
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'vps'}
-                        onClick={() => setActiveTab('vps')}
-                        label={t.vpsManager}
-                        badge="SSH"
-                      />
-                      <SubMenuItem
-                        active={activeTab === 'cameras'}
-                        onClick={() => setActiveTab('cameras')}
-                        label={t.camerasMonitor}
-                        badge="LIVE"
-                      />
-                    </div>
-                  )}
-                </div>
+              <div className="space-y-1">
+                <CleanNavItem
+                  active={activeTab === 'overview'}
+                  onClick={() => setActiveTab('overview')}
+                  icon={<Activity className="w-4 h-4" />}
+                  label={t.systemDashboard}
+                  badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
+                />
+                <CleanNavItem
+                  active={activeTab === 'apps'}
+                  onClick={() => setActiveTab('apps')}
+                  icon={<AppWindow className="w-4 h-4" />}
+                  label={t.appsProcesses}
+                />
+                <CleanNavItem
+                  active={activeTab === 'files'}
+                  onClick={() => setActiveTab('files')}
+                  icon={<FolderOpen className="w-4 h-4" />}
+                  label={t.filesFolders}
+                />
+                <CleanNavItem
+                  active={activeTab === 'network'}
+                  onClick={() => setActiveTab('network')}
+                  icon={<Wifi className="w-4 h-4" />}
+                  label={t.wifiNetwork}
+                />
+                <CleanNavItem
+                  active={activeTab === 'media'}
+                  onClick={() => setActiveTab('media')}
+                  icon={<Camera className="w-4 h-4" />}
+                  label={t.mediaStudio}
+                />
               </div>
             </div>
 
-            {/* SECTION 2: AI ASSISTANT & SYSTEM UTILITIES */}
-            <div className="pt-2 border-t border-slate-100">
+            {/* SECTION 2: SERVERS & CLOUD */}
+            <div className="pt-3 border-t border-slate-100">
               <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {lang === 'vi' ? 'TRỢ LÝ AI & TIỆN ÍCH' : 'AI & SYSTEM UTILITIES'}
+                {lang === 'vi' ? 'MÁY CHỦ & GMAIL' : 'SERVERS & GMAIL'}
               </div>
+              <div className="space-y-1">
+                <CleanNavItem
+                  active={activeTab === 'cluster'}
+                  onClick={() => setActiveTab('cluster')}
+                  icon={<Globe className="w-4 h-4" />}
+                  label={t.clusterOrchestrator}
+                  badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
+                />
+                <CleanNavItem
+                  active={activeTab === 'vps'}
+                  onClick={() => setActiveTab('vps')}
+                  icon={<Terminal className="w-4 h-4" />}
+                  label={t.vpsManager}
+                />
+                <CleanNavItem
+                  active={activeTab === 'social'}
+                  onClick={() => setActiveTab('social')}
+                  icon={<Mail className="w-4 h-4" />}
+                  label={t.gmailFacebook}
+                  badge={unread3d.unreadCount > 0 ? String(unread3d.unreadCount) : undefined}
+                />
+              </div>
+            </div>
 
-              <div className="space-y-1.5">
-                {/* AI Super Agent Drawer Toggle */}
+            {/* SECTION 3: AI & QUICK CONTROLS */}
+            <div className="pt-3 border-t border-slate-100 space-y-1.5">
+              <button
+                onClick={() => setAgentOpen(!agentOpen)}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  agentOpen
+                    ? 'bg-[#F26522] text-white shadow-xs'
+                    : 'bg-orange-50/70 text-[#F26522] hover:bg-orange-100/80'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Bot className="w-4 h-4 shrink-0" />
+                  <span>{t.aiSuperAgent}</span>
+                </div>
+                <span className="text-[10px] opacity-80">{t.chat}</span>
+              </button>
+
+              <div>
                 <button
-                  onClick={() => setAgentOpen(!agentOpen)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    agentOpen
-                      ? 'bg-[#F26522] text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100/80'
-                  }`}
+                  onClick={() => toggleMenuGroup('quickActions')}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100/80 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5">
-                    <Bot className={`w-4 h-4 shrink-0 ${agentOpen ? 'text-white' : 'text-[#F26522]'}`} />
-                    <span>{t.aiSuperAgent}</span>
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span>{t.quickMacControls}</span>
                   </div>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                      agentOpen ? 'bg-white/20 text-white' : 'bg-orange-50 text-[#F26522]'
-                    }`}
-                  >
-                    {t.chat}
-                  </span>
+                  {openMenuGroups.quickActions ? (
+                    <ChevronUp className="w-3.5 h-3.5 opacity-70" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                  )}
                 </button>
 
-                {/* Collapsible Quick System Utilities Dropdown */}
-                <div>
-                  <button
-                    onClick={() => toggleMenuGroup('quickActions')}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100/80 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Settings className="w-4 h-4 text-slate-500 shrink-0" />
-                      <span>{t.quickMacControls}</span>
-                    </div>
-                    {openMenuGroups.quickActions ? (
-                      <ChevronUp className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    )}
-                  </button>
-
-                  {openMenuGroups.quickActions && (
-                    <div className="ml-4 pl-2.5 mt-1 border-l border-slate-200 space-y-0.5">
-                      <SidebarSystemTrigger
-                        icon={<RefreshCw className="w-3.5 h-3.5 text-slate-500" />}
-                        label={t.flushDns}
-                        action="flush_dns"
-                        onResult={showToast}
-                      />
-                      <SidebarSystemTrigger
-                        icon={<VolumeX className="w-3.5 h-3.5 text-slate-500" />}
-                        label={t.muteAudio}
-                        action="mute_audio"
-                        onResult={showToast}
-                      />
-                      <SidebarSystemTrigger
-                        icon={<Volume2 className="w-3.5 h-3.5 text-slate-500" />}
-                        label={t.unmuteAudio}
-                        action="unmute_audio"
-                        onResult={showToast}
-                      />
-                      <SidebarActionItem
-                        icon={
-                          appTheme === 'dark' ? (
-                            <Sun className="w-3.5 h-3.5 text-amber-400" />
-                          ) : (
-                            <Moon className="w-3.5 h-3.5 text-slate-500" />
-                          )
-                        }
-                        label={
-                          lang === 'vi'
-                            ? appTheme === 'dark'
-                              ? 'Giao diện App: Sáng'
-                              : 'Giao diện App: Tối'
-                            : appTheme === 'dark'
-                            ? 'App Theme: Light'
-                            : 'App Theme: Dark'
-                        }
-                        onClick={toggleAppTheme}
-                      />
-                    </div>
-                  )}
-                </div>
+                {openMenuGroups.quickActions && (
+                  <div className="ml-4 pl-2.5 mt-1 border-l border-slate-200 space-y-0.5">
+                    <SidebarSystemTrigger
+                      icon={<RefreshCw className="w-3.5 h-3.5 text-slate-500" />}
+                      label={t.flushDns}
+                      action="flush_dns"
+                      onResult={showToast}
+                    />
+                    <SidebarSystemTrigger
+                      icon={<VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+                      label={t.muteAudio}
+                      action="mute_audio"
+                      onResult={showToast}
+                    />
+                    <SidebarSystemTrigger
+                      icon={<Volume2 className="w-3.5 h-3.5 text-slate-500" />}
+                      label={t.unmuteAudio}
+                      action="unmute_audio"
+                      onResult={showToast}
+                    />
+                    <SidebarActionItem
+                      icon={
+                        appTheme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 text-amber-400" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-slate-500" />
+                        )
+                      }
+                      label={
+                        lang === 'vi'
+                          ? appTheme === 'dark'
+                            ? 'Nền App: Sáng'
+                            : 'Nền App: Tối'
+                          : appTheme === 'dark'
+                          ? 'Theme: Light'
+                          : 'Theme: Dark'
+                      }
+                      onClick={toggleAppTheme}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1208,7 +1122,6 @@ export default function App() {
                 />
               )}
               {activeTab === 'media' && <MediaStudioTab t={t} lang={lang} onToast={showToast} />}
-              {activeTab === 'cameras' && <CamerasMonitorTab t={t} lang={lang} onToast={showToast} />}
             </React.Fragment>
           </main>
 
@@ -1448,6 +1361,45 @@ function OneCommandModal({ t, onClose }: { t: typeof translations['en']; onClose
         </div>
       </div>
     </div>
+  );
+}
+
+function CleanNavItem({
+  active,
+  onClick,
+  icon,
+  label,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  badge?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+        active
+          ? 'bg-orange-50 text-[#F26522] shadow-2xs ring-1 ring-orange-200/70'
+          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="shrink-0">{icon}</span>
+        <span className="truncate">{label}</span>
+      </div>
+      {badge && (
+        <span
+          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
+            active ? 'bg-[#F26522] text-white' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          {badge}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -4659,831 +4611,6 @@ function MediaStudioTab({
             ))}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================================
-   8. SECURITY CAMERAS MONITOR TAB (IMOU LIFE & TP-LINK TAPO RTSP)
-============================================================================ */
-function CamerasMonitorTab({
-  lang,
-  onToast,
-}: {
-  t: typeof translations['en'];
-  lang: Lang;
-  onToast: (m: string, t?: 'ok' | 'err') => void;
-}) {
-  const isVi = lang === 'vi';
-  const [cameras, setCameras] = useState<any[]>([]);
-  const [addingOpen, setAddingOpen] = useState(false);
-  const [gridCols, setGridCols] = useState<1 | 2 | 3>(2);
-  const [liveMap, setLiveMap] = useState<Record<string, boolean>>({});
-  const [streamNonce, setStreamNonce] = useState<Record<string, number>>({});
-  const [snapshottingId, setSnapshottingId] = useState<string | null>(null);
-
-  // LAN Auto-Discovery State
-  const [discovering, setDiscovering] = useState(false);
-  const [discovered, setDiscovered] = useState<Array<{ ip: string; port: number }>>([]);
-  const [discoveredSubnet, setDiscoveredSubnet] = useState('');
-
-  // Zero-Popup Embedded Native App Window Live State (ImouLife HD & Tapo)
-  const [nativeEmbedLive, setNativeEmbedLive] = useState<{ imou: boolean; tapo: boolean }>({
-    imou: false,
-    tapo: false,
-  });
-  const [nativeEmbedNonce, setNativeEmbedNonce] = useState<{ imou: number; tapo: number }>({
-    imou: 1,
-    tapo: 1,
-  });
-
-  const toggleNativeAutoEmbed = async (key: 'imou' | 'tapo', label: string, appPath: string) => {
-    const next = !nativeEmbedLive[key];
-    if (next) {
-      // Ensure the macOS app is running first
-      await fetch('/api/apps/launch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appNameOrPath: appPath }),
-      }).catch(() => {});
-      setNativeEmbedNonce((prev) => ({ ...prev, [key]: Date.now() }));
-      setNativeEmbedLive((prev) => ({ ...prev, [key]: true }));
-      onToast(
-        isVi
-          ? `Đang nhúng trực tiếp ${label} vào giao diện web (không cần popup)!`
-          : `Auto-embedding live ${label} directly inside SmartMac!`
-      );
-    } else {
-      setNativeEmbedLive((prev) => ({ ...prev, [key]: false }));
-    }
-  };
-
-  // Add Camera Form
-  const [brand, setBrand] = useState<'tapo' | 'imou' | 'custom'>('tapo');
-  const [name, setName] = useState('');
-  const [host, setHost] = useState('');
-  const [port, setPort] = useState('554');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [quality, setQuality] = useState<'hd' | 'sd'>('hd');
-  const [customRtspUrl, setCustomRtspUrl] = useState('');
-  const [location, setLocation] = useState('');
-
-  const loadCameras = async () => {
-    try {
-      const res = await fetch('/api/cameras');
-      const data = await res.json();
-      setCameras(data.cameras || []);
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    loadCameras();
-  }, []);
-
-  const handleSelectBrand = (next: 'tapo' | 'imou' | 'custom') => {
-    setBrand(next);
-    if (next === 'imou') {
-      setUsername('admin');
-    } else if (next === 'tapo' && username === 'admin') {
-      setUsername('');
-    }
-  };
-
-  const handleDiscoverLan = async () => {
-    setDiscovering(true);
-    try {
-      const res = await fetch('/api/cameras/discover');
-      const data = await res.json();
-      setDiscovered(data.devices || []);
-      setDiscoveredSubnet(data.subnet || '');
-      onToast(
-        isVi
-          ? `Tìm thấy ${(data.devices || []).length} camera mở cổng RTSP (554) trong mạng ${data.subnet}`
-          : `Found ${(data.devices || []).length} RTSP cameras (port 554) on ${data.subnet}`
-      );
-    } finally {
-      setDiscovering(false);
-    }
-  };
-
-  const handleSaveCamera = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (brand !== 'custom' && !host.trim()) return;
-    const res = await fetch('/api/cameras', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim() || `${brand === 'imou' ? 'Imou' : brand === 'tapo' ? 'Tapo' : 'IP'} Camera`,
-        brand,
-        host: host.trim(),
-        port: Number(port) || 554,
-        username: username.trim() || (brand === 'imou' ? 'admin' : ''),
-        password,
-        quality,
-        customRtspUrl: brand === 'custom' ? customRtspUrl.trim() : undefined,
-        location: location.trim(),
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      onToast(isVi ? 'Đã thêm camera thành công!' : 'Camera saved!');
-      setAddingOpen(false);
-      setName('');
-      setHost('');
-      setPassword('');
-      setCustomRtspUrl('');
-      loadCameras();
-    } else {
-      onToast(data.message || 'Failed to save camera', 'err');
-    }
-  };
-
-  const handleDeleteCamera = async (id: string) => {
-    setLiveMap((prev) => ({ ...prev, [id]: false }));
-    const res = await fetch(`/api/cameras/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      onToast(isVi ? 'Đã xóa camera' : 'Camera removed');
-      loadCameras();
-    }
-  };
-
-  const toggleLiveStream = (id: string) => {
-    setLiveMap((prev) => {
-      const next = !prev[id];
-      if (next) {
-        setStreamNonce((n) => ({ ...n, [id]: Date.now() }));
-      }
-      return { ...prev, [id]: next };
-    });
-  };
-
-  const handleSnapshot = async (id: string) => {
-    setSnapshottingId(id);
-    try {
-      const res = await fetch(`/api/cameras/${id}/snapshot`, { method: 'POST' });
-      const data = await res.json();
-      onToast(data.message, data.ok ? 'ok' : 'err');
-    } finally {
-      setSnapshottingId(null);
-    }
-  };
-
-  const secToken = localStorage.getItem('smartmac_sec_token') || '';
-  const getStreamUrl = (id: string) =>
-    `/api/cameras/${id}/stream?t=${streamNonce[id] || 1}${secToken ? `&token=${encodeURIComponent(secToken)}` : ''}`;
-
-  return (
-    <div className="space-y-5">
-      {/* Header Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              {isVi
-                ? 'Giám Sát Camera An Ninh (Imou Life & TP-Link Tapo)'
-                : 'Security Camera Monitor (Imou Life & TP-Link Tapo)'}
-            </h3>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              RTSP LIVE
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {isVi
-              ? 'Xem trực tiếp nhiều camera Imou & Tapo qua mạng LAN nội bộ (không cần đám mây trả phí) và chụp ảnh lưu về máy.'
-              : 'Stream live Imou Life & TP-Link Tapo cameras over your local LAN via RTSP and capture HD snapshots.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Grid layout selector */}
-          <div className="flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold">
-            {([1, 2, 3] as const).map((cols) => (
-              <button
-                key={cols}
-                onClick={() => setGridCols(cols)}
-                className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
-                  gridCols === cols ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {cols}×{cols}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={handleDiscoverLan}
-            disabled={discovering}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${discovering ? 'animate-spin' : ''}`} />
-            <span>{discovering ? (isVi ? 'Đang quét LAN...' : 'Scanning LAN...') : isVi ? 'Quét Camera LAN' : 'Scan LAN Cameras'}</span>
-          </button>
-
-          <button
-            onClick={() => setAddingOpen(!addingOpen)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
-          >
-            <Video className="w-3.5 h-3.5" />
-            <span>{isVi ? '+ Thêm Camera Imou / Tapo' : '+ Add Imou / Tapo Camera'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Zero-Popup Embedded Live Viewers for Installed ImouLife HD.app & Tapo.app */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {[
-          {
-            key: 'imou' as const,
-            label: 'ImouLife HD',
-            appPath: '/Applications/ImouLife HD.app',
-            appName: 'ImouLife HD',
-            desc: isVi
-              ? 'Nhúng trực tiếp cửa sổ ImouLife HD.app (Gmail Cloud) ngay trong Web'
-              : 'Live embedded ImouLife HD.app (Gmail Cloud) directly inside Web',
-          },
-          {
-            key: 'tapo' as const,
-            label: 'TP-Link Tapo',
-            appPath: '/Applications/Tapo.app',
-            appName: 'Tapo',
-            desc: isVi
-              ? 'Nhúng trực tiếp cửa sổ Tapo.app (Gmail Cloud) ngay trong Web'
-              : 'Live embedded Tapo.app (Gmail Cloud) directly inside Web',
-          },
-        ].map((nativeApp) => {
-          const isEmbedded = nativeEmbedLive[nativeApp.key];
-          const streamSrc = `/api/cameras/native/${nativeApp.key}/stream?t=${nativeEmbedNonce[nativeApp.key]}${
-            secToken ? `&token=${encodeURIComponent(secToken)}` : ''
-          }`;
-
-          return (
-            <div
-              key={nativeApp.appPath}
-              className={`rounded-xl bg-white border shadow-2xs overflow-hidden flex flex-col transition ${
-                isEmbedded ? 'border-2 border-[#F26522]' : 'border-slate-200 hover:border-orange-300'
-              }`}
-            >
-              {/* Embedded Live Viewport */}
-              <div className="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
-                {isEmbedded ? (
-                  <LiveNativeAppFrame
-                    appKey={nativeApp.key}
-                    label={nativeApp.label}
-                    secToken={secToken}
-                    isVi={isVi}
-                    onOpenScreenSettings={async () => {
-                      const res = await fetch('/api/cameras/screen-permission-settings', { method: 'POST' });
-                      const data = await res.json();
-                      onToast(data.message, data.ok ? 'ok' : 'err');
-                    }}
-                  />
-                ) : (
-                  <div className="text-center space-y-3 p-5">
-                    <div className="flex justify-center">
-                      <AppProcessIcon name={nativeApp.appName} appPath={nativeApp.appPath} size="md" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white">{nativeApp.label}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">{nativeApp.desc}</div>
-                    </div>
-                    <button
-                      onClick={() => toggleNativeAutoEmbed(nativeApp.key, nativeApp.label, nativeApp.appPath)}
-                      className="px-4 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      <span>{isVi ? 'Nhúng Live Ngay Trong Web' : 'Start Embedded Live View'}</span>
-                    </button>
-                  </div>
-                )}
-
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-bold uppercase">
-                    {nativeApp.label}
-                  </span>
-                  {isEmbedded && (
-                    <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                      EMBEDDED LIVE
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Card Controls Footer */}
-              <div className="p-3.5 flex items-center justify-between gap-2 bg-white border-t border-slate-100">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <AppProcessIcon name={nativeApp.appName} appPath={nativeApp.appPath} size="sm" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">{nativeApp.label}</div>
-                    <div className="text-[11px] text-slate-400 truncate">
-                      {isEmbedded
-                        ? isVi
-                          ? 'Đang phát trực tiếp trong SmartMac'
-                          : 'Streaming live inside SmartMac'
-                        : nativeApp.appPath}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={() => toggleNativeAutoEmbed(nativeApp.key, nativeApp.label, nativeApp.appPath)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
-                      isEmbedded
-                        ? 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'
-                        : 'bg-[#F26522] hover:bg-orange-600 text-white'
-                    }`}
-                  >
-                    {isEmbedded ? <Square className="w-3 h-3" /> : <Video className="w-3.5 h-3.5" />}
-                    <span>{isEmbedded ? (isVi ? 'Dừng' : 'Stop') : isVi ? 'Nhúng Live' : 'Embed Live'}</span>
-                  </button>
-
-                  <button
-                    onClick={async () => {
-                      const res = await fetch('/api/apps/launch', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ appNameOrPath: nativeApp.appPath }),
-                      });
-                      const data = await res.json();
-                      onToast(data.ok ? (isVi ? `Đã mở ${nativeApp.label}` : data.message) : data.message, data.ok ? 'ok' : 'err');
-                    }}
-                    className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                    title={isVi ? `Đưa cửa sổ ${nativeApp.label} lên trước` : `Focus ${nativeApp.label} Window`}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Discovered LAN RTSP Devices Banner */}
-      {discovered.length > 0 && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
-          <div className="font-bold text-emerald-800">
-            {isVi
-              ? `Tìm thấy ${discovered.length} thiết bị Camera RTSP trong mạng ${discoveredSubnet}:`
-              : `Discovered ${discovered.length} RTSP camera(s) on ${discoveredSubnet}:`}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {discovered.map((d) => (
-              <button
-                key={d.ip}
-                onClick={() => {
-                  setHost(d.ip);
-                  setPort(String(d.port));
-                  setAddingOpen(true);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-[#F26522] hover:text-white text-slate-800 border border-emerald-300 font-mono font-semibold transition cursor-pointer"
-              >
-                📷 {d.ip}:{d.port} ({isVi ? 'Nhấn để thêm' : 'Click to add'})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Add Camera Form with Imou & Tapo Quick Presets */}
-      {addingOpen && (
-        <form onSubmit={handleSaveCamera} className="p-5 rounded-xl bg-white border-2 border-orange-200 shadow-sm space-y-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-bold text-slate-900">
-              {isVi ? 'Thêm Camera Imou Life / TP-Link Tapo' : 'Add Imou Life / TP-Link Tapo Camera'}
-            </h4>
-            <div className="flex gap-1.5">
-              {(['tapo', 'imou', 'custom'] as const).map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => handleSelectBrand(b)}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
-                    brand === b
-                      ? 'bg-[#F26522] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {b === 'tapo' ? 'TP-Link Tapo' : b === 'imou' ? 'Imou Life HD' : 'Custom RTSP'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Brand-specific setup hint */}
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
-            {brand === 'tapo' && (
-              <span>
-                <strong>TP-Link Tapo:</strong>{' '}
-                {isVi
-                  ? 'Mở app Tapo → Cài đặt Camera → Cài đặt nâng cao (Advanced Settings) → Tài khoản Camera (Camera Account) để tạo Username & Password cục bộ.'
-                  : 'In the Tapo app → Camera Settings → Advanced Settings → Camera Account to create a local Username & Password.'}
-              </span>
-            )}
-            {brand === 'imou' && (
-              <span>
-                <strong>Imou Life HD:</strong>{' '}
-                {isVi
-                  ? 'Username mặc định là "admin", Password là Mã An Toàn (Safety Code / Verification Code) in trên tem dưới đáy camera Imou.'
-                  : 'Default username is "admin", and password is the Safety Code printed on the sticker under your Imou camera.'}
-              </span>
-            )}
-            {brand === 'custom' && (
-              <span>
-                <strong>Custom RTSP:</strong>{' '}
-                {isVi
-                  ? 'Nhập đường dẫn rtsp:// đầy đủ cho bất kỳ camera IP ONVIF / Hikvision / Ezviz / Dahua nào.'
-                  : 'Paste any standard rtsp:// URL (ONVIF, Hikvision, Ezviz, Dahua, etc.).'}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-            <div>
-              <label className="text-[11px] text-slate-500 block mb-1">{isVi ? 'Tên Camera' : 'Camera Name'}</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={brand === 'imou' ? 'Imou Phòng Khách' : 'Tapo Cổng Trước'}
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800"
-              />
-            </div>
-
-            {brand !== 'custom' ? (
-              <>
-                <div>
-                  <label className="text-[11px] text-slate-500 block mb-1">Camera IP Address *</label>
-                  <input
-                    type="text"
-                    required
-                    value={host}
-                    onChange={(e) => setHost(e.target.value)}
-                    placeholder="192.168.0.105"
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">RTSP Port</label>
-                    <input
-                      type="number"
-                      value={port}
-                      onChange={(e) => setPort(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">{isVi ? 'Chất lượng' : 'Quality'}</label>
-                    <select
-                      value={quality}
-                      onChange={(e) => setQuality(e.target.value as 'hd' | 'sd')}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800"
-                    >
-                      <option value="hd">HD (Main Stream)</option>
-                      <option value="sd">SD (Sub Stream)</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[11px] text-slate-500 block mb-1">
-                    {brand === 'imou' ? 'Username (admin)' : 'Tapo Camera Username'}
-                  </label>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder={brand === 'imou' ? 'admin' : 'tapo_user'}
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-slate-500 block mb-1">
-                    {brand === 'imou' ? 'Safety Code / Password' : 'Tapo Camera Password'}
-                  </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800"
-                  />
-                </div>
-              </>
-            ) : (
-              <div className="sm:col-span-2">
-                <label className="text-[11px] text-slate-500 block mb-1">Full RTSP Stream URL *</label>
-                <input
-                  type="text"
-                  required
-                  value={customRtspUrl}
-                  onChange={(e) => setCustomRtspUrl(e.target.value)}
-                  placeholder="rtsp://user:pass@192.168.0.105:554/stream1"
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-mono"
-                />
-              </div>
-            )}
-
-            <div className="flex items-end gap-2">
-              <button
-                type="submit"
-                className="flex-1 py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white font-bold cursor-pointer"
-              >
-                {isVi ? 'Lưu Camera' : 'Save Camera'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddingOpen(false)}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 font-semibold cursor-pointer"
-              >
-                {isVi ? 'Hủy' : 'Cancel'}
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* Camera Live Grid */}
-      {cameras.length === 0 ? (
-        <div className="bg-white rounded-xl border border-dashed border-slate-300 p-12 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#F26522] flex items-center justify-center mx-auto">
-            <Video className="w-6 h-6" />
-          </div>
-          <div className="text-sm font-bold text-slate-800">
-            {isVi ? 'Chưa có Camera Imou hoặc Tapo nào được kết nối' : 'No Imou or Tapo Cameras Added Yet'}
-          </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {isVi
-              ? 'Bấm "Quét Camera LAN" để tự động dò tìm IP camera trong mạng Wi-Fi nhà bạn, hoặc bấm "+ Thêm Camera Imou / Tapo" để nhập trực tiếp.'
-              : 'Click "Scan LAN Cameras" to auto-detect RTSP cameras on your local Wi-Fi, or click "+ Add Imou / Tapo Camera" to connect.'}
-          </p>
-          <div className="flex items-center justify-center gap-2 pt-1">
-            <button
-              onClick={handleDiscoverLan}
-              disabled={discovering}
-              className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              {isVi ? 'Quét Camera LAN' : 'Scan LAN Cameras'}
-            </button>
-            <button
-              onClick={() => setAddingOpen(true)}
-              className="px-4 py-2 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
-            >
-              {isVi ? '+ Thêm Camera Ngay' : '+ Add Camera Now'}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div
-          className={`grid gap-4 ${
-            gridCols === 1 ? 'grid-cols-1' : gridCols === 3 ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3' : 'grid-cols-1 lg:grid-cols-2'
-          }`}
-        >
-          {cameras.map((cam) => {
-            const isLive = Boolean(liveMap[cam.id]);
-            return (
-              <div
-                key={cam.id}
-                className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col"
-              >
-                {/* Video Viewport */}
-                <div className="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
-                  {isLive ? (
-                    <img
-                      src={getStreamUrl(cam.id)}
-                      alt={cam.name}
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <div className="text-center space-y-2 p-4">
-                      <Video className="w-8 h-8 text-slate-600 mx-auto" />
-                      <div className="text-xs text-slate-400 font-medium">
-                        {cam.name} ({cam.host || 'Custom RTSP'})
-                      </div>
-                      <button
-                        onClick={() => toggleLiveStream(cam.id)}
-                        className="px-4 py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        <span>{isVi ? 'Xem Trực Tiếp' : 'Start Live View'}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Brand & Live Badges */}
-                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-bold uppercase">
-                      {cam.brand === 'imou' ? 'IMOU LIFE' : cam.brand === 'tapo' ? 'TP-LINK TAPO' : 'RTSP'}
-                    </span>
-                    {isLive && (
-                      <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                        LIVE
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Camera Controls Footer */}
-                <div className="p-3.5 flex items-center justify-between gap-2 bg-white border-t border-slate-100">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">{cam.name}</div>
-                    <div className="text-[11px] font-mono text-slate-400 truncate">
-                      {cam.host ? `${cam.host}:${cam.port}` : 'Custom RTSP'} • {cam.quality?.toUpperCase()}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => toggleLiveStream(cam.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
-                        isLive
-                          ? 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                      }`}
-                    >
-                      {isLive ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                      <span>{isLive ? (isVi ? 'Dừng' : 'Stop') : (isVi ? 'Xem' : 'Play')}</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleSnapshot(cam.id)}
-                      disabled={snapshottingId === cam.id}
-                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer disabled:opacity-50"
-                      title={isVi ? 'Chụp ảnh từ Camera lưu vào SmartMac-Captures' : 'Capture HD Snapshot'}
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      onClick={() => handleDeleteCamera(cam.id)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                      title="Delete Camera"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function LiveNativeAppFrame({
-  appKey,
-  label,
-  secToken,
-  isVi,
-  onOpenScreenSettings,
-}: {
-  appKey: 'imou' | 'tapo';
-  label: string;
-  secToken: string;
-  isVi: boolean;
-  onOpenScreenSettings: () => void;
-}) {
-  const [frameUrl, setFrameUrl] = useState<string>('');
-  const [errorMsg, setErrorMsg] = useState<string>('');
-  const activeRef = useRef(true);
-
-  useEffect(() => {
-    activeRef.current = true;
-    let objectUrl: string | null = null;
-
-    const loop = async () => {
-      while (activeRef.current) {
-        try {
-          const url = `/api/cameras/native/${appKey}/frame?t=${Date.now()}${
-            secToken ? `&token=${encodeURIComponent(secToken)}` : ''
-          }`;
-          const res = await fetch(url);
-          if (res.ok) {
-            const blob = await res.blob();
-            const nextObj = URL.createObjectURL(blob);
-            if (activeRef.current) {
-              setFrameUrl(nextObj);
-              setErrorMsg('');
-            }
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-            objectUrl = nextObj;
-          } else {
-            const errJson = await res.json().catch(() => ({}));
-            if (activeRef.current) {
-              setErrorMsg(errJson.error || 'Waiting for app window...');
-            }
-            await new Promise((r) => setTimeout(r, 1200));
-          }
-        } catch {
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-        await new Promise((r) => setTimeout(r, 250));
-      }
-    };
-
-    loop();
-    return () => {
-      activeRef.current = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [appKey, secToken]);
-
-  if (errorMsg && !frameUrl) {
-    return (
-      <div className="p-5 text-center space-y-2.5">
-        <div className="text-xs font-bold text-amber-400">{errorMsg}</div>
-        <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-          {isVi
-            ? `Hãy chắc chắn bạn đã bật quyền "Screen & System Audio Recording" cho SmartMac và mở cửa sổ ${label}.`
-            : `Ensure "Screen & System Audio Recording" is enabled for SmartMac in macOS Privacy settings and ${label} is open.`}
-        </p>
-        <button
-          onClick={onOpenScreenSettings}
-          className="px-3 py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
-        >
-          {isVi ? 'Mở Cài đặt Screen Recording ↗' : 'Open Screen Recording Settings ↗'}
-        </button>
-      </div>
-    );
-  }
-
-  if (!frameUrl) {
-    return (
-      <div className="flex items-center gap-2 text-xs text-slate-400">
-        <RefreshCw className="w-4 h-4 animate-spin text-[#F26522]" />
-        <span>{isVi ? `Đang kết nối cửa sổ ${label}...` : `Connecting to ${label} window...`}</span>
-      </div>
-    );
-  }
-
-  return <img src={frameUrl} alt={label} className="w-full h-full object-contain" />;
-}
-
-function EmbeddedCameraCard({
-  item,
-  isVi,
-  onSnapshot,
-  onStop,
-}: {
-  item: { id: string; label: string; brand: 'imou' | 'tapo'; stream: MediaStream };
-  isVi: boolean;
-  onSnapshot: () => void;
-  onStop: () => void;
-}) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = item.stream;
-      videoRef.current.play().catch(() => {});
-    }
-  }, [item.stream]);
-
-  return (
-    <div className="bg-white rounded-xl border-2 border-orange-200 shadow-sm overflow-hidden flex flex-col">
-      <div className="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
-        <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-contain" />
-        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-bold uppercase">
-            {item.brand === 'imou' ? 'IMOU CLOUD' : 'TAPO CLOUD'}
-          </span>
-          <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-            LIVE WEB EMBED
-          </span>
-        </div>
-      </div>
-
-      <div className="p-3.5 flex items-center justify-between gap-2 bg-white border-t border-slate-100">
-        <div>
-          <div className="text-xs font-bold text-slate-900">{item.label}</div>
-          <div className="text-[11px] text-emerald-600 font-medium">
-            {isVi ? 'Đang phát trực tiếp trên Web SmartMac' : 'Streaming live inside SmartMac Web'}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={onSnapshot}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{isVi ? 'Chụp ảnh' : 'Snapshot'}</span>
-          </button>
-          <button
-            onClick={onStop}
-            className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold cursor-pointer"
-          >
-            {isVi ? 'Đóng' : 'Stop'}
-          </button>
-        </div>
       </div>
     </div>
   );

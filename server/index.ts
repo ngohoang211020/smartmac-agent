@@ -62,18 +62,6 @@ import {
   deleteMediaFile,
 } from './services/media.js';
 import {
-  listCameras,
-  saveCamera,
-  deleteCamera,
-  discoverLanCameras,
-  streamCameraMjpeg,
-  captureCameraSnapshot,
-  streamNativeAppWindowMjpeg,
-  findNativeAppWindowId,
-  captureNativeAppWindowFrame,
-  openMacScreenRecordingSettings,
-} from './services/cameras.js';
-import {
   nodeSecretAuthGuard,
   getLocalNodeTelemetry,
   listLocalDockerContainers,
@@ -601,81 +589,6 @@ app.get('/api/media/file/:name', (req, res) => {
     return res.status(404).end();
   }
   res.sendFile(fullPath);
-});
-
-// --- SECURITY CAMERAS (IMOU LIFE & TP-LINK TAPO RTSP) ROUTES ---
-app.get('/api/cameras', async (_req, res) => {
-  const cameras = await listCameras();
-  // Mask passwords in API list response while keeping brand/host/username visible
-  res.json({
-    cameras: cameras.map((c) => ({
-      ...c,
-      password: c.password ? '••••••••' : '',
-      hasPassword: Boolean(c.password),
-    })),
-  });
-});
-
-app.post('/api/cameras', async (req, res) => {
-  try {
-    const cameras = await saveCamera(req.body);
-    res.json({ ok: true, cameras });
-  } catch (err: any) {
-    res.status(400).json({ ok: false, message: err.message });
-  }
-});
-
-app.delete('/api/cameras/:id', async (req, res) => {
-  const cameras = await deleteCamera(req.params.id);
-  res.json({ ok: true, cameras });
-});
-
-app.get('/api/cameras/discover', async (_req, res) => {
-  try {
-    const result = await discoverLanCameras();
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('/api/cameras/:id/stream', (req, res) => {
-  streamCameraMjpeg(req.params.id, req, res);
-});
-
-app.post('/api/cameras/:id/snapshot', async (req, res) => {
-  const result = await captureCameraSnapshot(req.params.id);
-  res.json(result);
-});
-
-// Zero-popup native macOS app window live embed (ImouLife HD & Tapo)
-app.get('/api/cameras/native/:appKey/status', async (req, res) => {
-  const key = req.params.appKey.toLowerCase();
-  const query = key === 'imou' ? 'Imou' : 'Tapo';
-  const result = await findNativeAppWindowId(query);
-  res.json(result);
-});
-
-app.get('/api/cameras/native/:appKey/stream', (req, res) => {
-  streamNativeAppWindowMjpeg(req.params.appKey, req, res);
-});
-
-app.get('/api/cameras/native/:appKey/frame', async (req, res) => {
-  const result = await captureNativeAppWindowFrame(req.params.appKey);
-  if (result.ok && result.buffer) {
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'no-store');
-    return res.send(result.buffer);
-  }
-  res.status(result.needsScreenPermission ? 403 : 404).json({
-    error: result.error || 'Frame unavailable',
-    needsScreenPermission: Boolean(result.needsScreenPermission),
-  });
-});
-
-app.post('/api/cameras/screen-permission-settings', async (_req, res) => {
-  const result = await openMacScreenRecordingSettings();
-  res.json(result);
 });
 
 // --- AGENT NODE API ROUTES (called by Master Orchestrator on each VM) ---

@@ -141,3 +141,79 @@ export async function listLocalSshKeys() {
         return [];
     }
 }
+/**
+ * Agentless SSH-Only Telemetry: collects OS, CPU, RAM, Disk, and Uptime in 1 fast SSH call
+ * without installing any agent or opening any extra port on the VPS.
+ */
+export async function inspectVpsOverviewViaSsh(srv) {
+    const probeScript = [
+        'echo "HOST=$(hostname)"',
+        'echo "OS=$(grep -m1 PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\\" || uname -s)"',
+        'echo "UPTIME=$(uptime -p 2>/dev/null || uptime | sed s/.*up\\ // | cut -d, -f1)"',
+        'echo "CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"',
+        'echo "LOAD=$(cat /proc/loadavg 2>/dev/null | awk \'{print $1}\' || uptime | awk -F\'load average: \' \'{print $2}\' | cut -d, -f1)"',
+        'free -m 2>/dev/null | awk \'/^Mem:/{print "RAM_TOTAL="$2; print "RAM_USED="$3}\'',
+        'df -h / | awk \'NR==2{print "DISK_TOTAL="$2; print "DISK_USED="$3; print "DISK_PCT="$5}\'',
+    ].join('; ');
+    const res = await executeRemoteVpsCommand(srv, probeScript);
+    if (!res.ok) {
+        return { ok: false, error: res.output };
+    }
+    const kv = {};
+    for (const line of res.output.split('\n')) {
+        const idx = line.indexOf('=');
+        if (idx > 0) {
+            kv[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+        }
+    }
+    const ramTotalMb = Number(kv.RAM_TOTAL) || 0;
+    const ramUsedMb = Number(kv.RAM_USED) || 0;
+    const ramPercent = ramTotalMb > 0 ? Math.round((ramUsedMb / ramTotalMb) * 100) : 0;
+    const diskPercent = parseInt((kv.DISK_PCT || '0').replace('%', ''), 10) || 0;
+    return {
+        ok: true,
+        hostname: kv.HOST || srv.host,
+        osName: kv.OS || 'Linux',
+        uptime: kv.UPTIME || 'Online',
+        cpuCores: Number(kv.CORES) || 1,
+        loadAvg: kv.LOAD || '0.00',
+        ramUsedMb,
+        ramTotalMb,
+        ramPercent,
+        diskUsed: kv.DISK_USED || '--',
+        diskTotal: kv.DISK_TOTAL || '--',
+        diskPercent,
+    };
+}
+export async function listVpsDockerViaSsh(srv) {
+    const cmd = `docker ps -a --format '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}'`;
+    const res = await executeRemoteVpsCommand(srv, cmd);
+    if (!res.ok) {
+        return { ok: false, containers: [], error: res.output };
+    }
+    const containers = res.output
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.includes('||'))
+        .map((line) => {
+        const [id, name, image, status, state, ports] = line.split('||');
+        return {
+            id: id || '',
+            name: name || '',
+            image: image || '',
+            status: status || '',
+            state: (state || '').toLowerCase(),
+            ports: ports || '',
+        };
+    });
+    return { ok: true, containers };
+}
+export async function runVpsDockerActionViaSsh(srv, containerId, action) {
+    const safeId = (containerId || '').replace(/[^a-zA-Z0-9._-]/g, '');
+    const allowed = new Set(['start', 'stop', 'restart', 'logs']);
+    if (!safeId || !allowed.has(action)) {
+        return { ok: false, output: 'Invalid container ID or action' };
+    }
+    const cmd = action === 'logs' ? `docker logs --tail 80 ${safeId}` : `docker ${action} ${safeId}`;
+    return executeRemoteVpsCommand(srv, cmd);
+}

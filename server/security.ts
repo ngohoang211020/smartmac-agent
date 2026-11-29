@@ -28,6 +28,25 @@ const activeSessions = new Map<string, number>(); // token -> expiresAtMs
 const auditLogs: AuditLogEntry[] = [];
 let failedPinAttempts = 0;
 let pinLockedUntil = 0;
+let activeTunnelHostname: string | null = null;
+
+export function setAllowedRemoteHost(hostname: string | null) {
+  activeTunnelHostname = hostname ? hostname.toLowerCase().trim() : null;
+}
+
+export function getAllowedRemoteHost(): string | null {
+  return activeTunnelHostname;
+}
+
+export function isTrustedOriginOrHost(value: string): boolean {
+  if (!value) return false;
+  if (/^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(value)) return true;
+  if (activeTunnelHostname) {
+    const clean = value.replace(/^https?:\/\//i, '').replace(/:\d+$/, '').toLowerCase();
+    if (clean === activeTunnelHostname) return true;
+  }
+  return false;
+}
 
 export function recordAuditEvent(
   category: AuditLogEntry['category'],
@@ -235,16 +254,16 @@ export function strictLocalOriginGuard(req: Request, res: Response, next: NextFu
   // Allow authenticated remote Master -> Agent VM calls when SMARTMAC_NODE_SECRET is set
   const hasNodeSecret = Boolean(process.env.SMARTMAC_NODE_SECRET && req.headers['x-node-secret']);
 
-  // Verify Host header is localhost or 127.0.0.1 (unless running in Docker/Server HOST=0.0.0.0 or authenticated node call)
-  const isLocalHostHeader = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
+  // Verify Host header is localhost, 127.0.0.1, or the active authorized Cloudflare Tunnel host
+  const isLocalHostHeader = isTrustedOriginOrHost(host);
   if (!isLocalHostHeader && process.env.HOST !== '0.0.0.0' && !hasNodeSecret) {
     recordAuditEvent('security', 'dns_rebinding_blocked', host || 'unknown-host', 'blocked', req.originalUrl);
     return res.status(403).json({ error: 'Blocked by DNS Rebinding Protection (Host must be localhost/127.0.0.1)' });
   }
 
-  // If Origin header is present, it MUST be from localhost or 127.0.0.1 (unless HOST=0.0.0.0 explicitly configured)
+  // If Origin header is present, it MUST be localhost/127.0.0.1 or the active authorized Cloudflare Tunnel
   if (origin && process.env.HOST !== '0.0.0.0') {
-    const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
+    const isLocalOrigin = isTrustedOriginOrHost(origin);
     if (!isLocalOrigin) {
       recordAuditEvent('security', 'csrf_origin_blocked', origin, 'blocked', req.originalUrl);
       return res.status(403).json({ error: `Blocked cross-origin request from untrusted origin: ${origin}` });

@@ -57,6 +57,8 @@ import { DockerComposePage } from './components/DockerComposePage';
 import { SecurityAuditPage } from './components/SecurityAuditPage';
 import { WebTerminalPage } from './components/WebTerminalPage';
 import { ClusterFleetPage } from './components/ClusterFleetPage';
+import { RemoteAccessPage } from './components/RemoteAccessPage';
+import { VpsRemotePage } from './components/VpsRemotePage';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -136,7 +138,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
+type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'remote' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -594,7 +596,7 @@ export default function App() {
               open={openMenuGroups.ops}
               onToggle={() => toggleMenuGroup('ops')}
               title={lang === 'vi' ? 'Kết nối & Bảo mật' : 'Shell & Security'}
-              hasActive={['terminal', 'vps', 'security'].includes(activeTab)}
+              hasActive={['terminal', 'vps', 'remote', 'security'].includes(activeTab)}
             >
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -610,6 +612,14 @@ export default function App() {
                 onClick={() => setActiveTab('vps')}
                 icon={<Terminal className="w-4 h-4" />}
                 label={t.vpsManager}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'remote'}
+                onClick={() => setActiveTab('remote')}
+                icon={<Globe className="w-4 h-4" />}
+                label={t.remoteAccess}
+                badge="HTTPS"
               />
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -1317,7 +1327,14 @@ export default function App() {
               {activeTab === 'files' && <FileExplorerTab t={t} onToast={showToast} />}
               {activeTab === 'network' && <WifiAndNetworkTab t={t} lang={lang} snapshot={snapshot} onToast={showToast} />}
               {activeTab === 'social' && <SocialHubTab t={t} lang={lang} onToast={showToast} />}
-              {activeTab === 'vps' && <VpsManagerTab t={t} lang={lang} onToast={showToast} />}
+              {activeTab === 'vps' && <VpsRemotePage lang={lang} onToast={showToast} />}
+              {activeTab === 'remote' && (
+                <RemoteAccessPage
+                  lang={lang}
+                  onSecurityUpdated={checkSecurityStatus}
+                  onToast={showToast}
+                />
+              )}
               {activeTab === 'cluster' && (
                 <ClusterFleetPage
                   lang={lang}

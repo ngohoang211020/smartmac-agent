@@ -11,19 +11,20 @@ import { getTopProcesses, listInstalledApps, launchApplication, quitApplication,
 import { getBookmarks, listDirectory, readFilePreview, saveTextFile, createFolder, renameEntry, moveToTrash, revealInFinder, searchFilesInDir, } from './services/files.js';
 import { getNetworkOverview, scanWifiNetworks, toggleWifiPower, runPingDiagnostic, openMacLocationSettings, connectToWifiNetwork, } from './services/network.js';
 import { loadConfig, saveConfig, resetGmailSession, getGmailOAuthUrl, handleGmailOAuthCallback, fetchGmailMessages, fetchUnreadGmail3Days, sendGmailMessage, openExternalWebApp, } from './services/social.js';
-import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, } from './services/vps.js';
+import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, inspectVpsOverviewViaSsh, listVpsDockerViaSsh, runVpsDockerActionViaSsh, } from './services/vps.js';
+import { getRemoteAccessStatus, startCloudflareTunnel, stopCloudflareTunnel, installCloudflaredTool, } from './services/remoteAccess.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
 import { attachTerminalSession } from './services/terminal.js';
-import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, revokeAllSessions, recordAuditEvent, getAuditLogs, clearAuditLogs, isWsAuthorized, } from './security.js';
+import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, revokeAllSessions, recordAuditEvent, getAuditLogs, clearAuditLogs, isWsAuthorized, isTrustedOriginOrHost, } from './security.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 app.use(strictLocalOriginGuard);
 app.use(cors({
     origin: (origin, callback) => {
-        if (!origin || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+        if (!origin || isTrustedOriginOrHost(origin)) {
             callback(null, true);
         }
         else {
@@ -126,6 +127,19 @@ app.get('/api/security/audit', (req, res) => {
 app.delete('/api/security/audit', (_req, res) => {
     clearAuditLogs();
     res.json({ ok: true });
+});
+// --- 1-CLICK REMOTE ACCESS (CLOUDFLARE TUNNEL + TAILSCALE) ---
+app.get('/api/remote-access/status', async (_req, res) => {
+    res.json(await getRemoteAccessStatus(currentPort));
+});
+app.post('/api/remote-access/start', async (_req, res) => {
+    res.json(await startCloudflareTunnel(currentPort));
+});
+app.post('/api/remote-access/stop', (_req, res) => {
+    res.json(stopCloudflareTunnel());
+});
+app.post('/api/remote-access/install-cloudflared', async (_req, res) => {
+    res.json(await installCloudflaredTool());
 });
 // Automatic DevOps Audit Trail for sensitive POST/DELETE mutations
 app.use('/api', (req, _res, next) => {
@@ -491,6 +505,28 @@ app.post('/api/vps/exec', async (req, res) => {
     const result = await executeRemoteVpsCommand(server, command);
     res.json(result);
 });
+app.post('/api/vps/inspect', async (req, res) => {
+    const { server } = req.body;
+    if (!server?.host)
+        return res.status(400).json({ ok: false, error: 'Missing VPS server info' });
+    const result = await inspectVpsOverviewViaSsh(server);
+    res.json(result);
+});
+app.post('/api/vps/docker', async (req, res) => {
+    const { server } = req.body;
+    if (!server?.host)
+        return res.status(400).json({ ok: false, containers: [], error: 'Missing VPS server info' });
+    const result = await listVpsDockerViaSsh(server);
+    res.json(result);
+});
+app.post('/api/vps/docker/action', async (req, res) => {
+    const { server, containerId, action } = req.body;
+    if (!server?.host)
+        return res.status(400).json({ ok: false, output: 'Missing VPS server info' });
+    recordAuditEvent('vps', `ssh_docker_${action}`, `${server.host}:${containerId}`, 'ok');
+    const result = await runVpsDockerActionViaSsh(server, String(containerId || ''), action);
+    res.json(result);
+});
 // --- SCREEN CAPTURE, SCREEN RECORDER & AUDIO RECORDER ROUTES ---
 app.get('/api/media/list', async (_req, res) => {
     try {
@@ -665,7 +701,7 @@ const terminalWss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     const origin = req.headers.origin;
-    if (origin && process.env.HOST !== '0.0.0.0' && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+    if (origin && process.env.HOST !== '0.0.0.0' && !isTrustedOriginOrHost(origin)) {
         recordAuditEvent('security', 'ws_origin_blocked', origin, 'blocked', url.pathname);
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();

@@ -249,19 +249,41 @@ export default function App() {
     };
   }, [activeNodeId]);
   const [openMenuGroups, setOpenMenuGroups] = useState<{
-    monitor: boolean;
-    workspace: boolean;
-    cloud: boolean;
+    infra: boolean;
+    ops: boolean;
+    local: boolean;
+    tools: boolean;
     quickActions: boolean;
-  }>({
-    monitor: true,
-    workspace: true,
-    cloud: true,
-    quickActions: false,
+  }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('smartmac_sidebar_groups') || 'null');
+      if (saved && typeof saved === 'object') {
+        return {
+          infra: saved.infra ?? true,
+          ops: saved.ops ?? true,
+          local: saved.local ?? false,
+          tools: saved.tools ?? false,
+          quickActions: saved.quickActions ?? false,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      infra: true,
+      ops: true,
+      local: false,
+      tools: false,
+      quickActions: false,
+    };
   });
 
   const toggleMenuGroup = (key: keyof typeof openMenuGroups) => {
-    setOpenMenuGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+    setOpenMenuGroups((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('smartmac_sidebar_groups', JSON.stringify(next));
+      return next;
+    });
   };
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [history, setHistory] = useState<Array<{ time: string; cpu: number; ram: number; rx: number; tx: number }>>([]);
@@ -531,116 +553,129 @@ export default function App() {
             </button>
           </div>
 
-          <div className={`${sidebarCollapsed ? 'p-2' : 'p-3.5'} space-y-5`}>
-            {/* SECTION 1: DEVOPS CORE (Highlighted Core Pages) */}
-            <div>
-              {!sidebarCollapsed && (
-                <div className="px-3 mb-2 flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F26522]">
-                    {lang === 'vi' ? 'CỐT LÕI DEVOPS' : 'DEVOPS CORE'}
-                  </span>
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522]">
-                    CORE
-                  </span>
-                </div>
-              )}
-              <div className="space-y-1">
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'overview'}
-                  onClick={() => setActiveTab('overview')}
-                  icon={<Activity className="w-4 h-4" />}
-                  label={t.systemDashboard}
-                  badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'docker'}
-                  onClick={() => setActiveTab('docker')}
-                  icon={<Box className="w-4 h-4" />}
-                  label={t.dockerManager}
-                  badge="COMPOSE"
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'terminal'}
-                  onClick={() => setActiveTab('terminal')}
-                  icon={<Terminal className="w-4 h-4" />}
-                  label={t.webTerminal}
-                  badge="LIVE"
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'cluster'}
-                  onClick={() => setActiveTab('cluster')}
-                  icon={<Globe className="w-4 h-4" />}
-                  label={t.clusterOrchestrator}
-                  badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'vps'}
-                  onClick={() => setActiveTab('vps')}
-                  icon={<Terminal className="w-4 h-4" />}
-                  label={t.vpsManager}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'security'}
-                  onClick={() => setActiveTab('security')}
-                  icon={<ShieldCheck className="w-4 h-4" />}
-                  label={t.securityCenter}
-                  badge={secStatus.pinEnabled ? 'PIN ON' : 'LOCAL'}
-                />
-              </div>
-            </div>
+          <div className={`${sidebarCollapsed ? 'p-2 space-y-2' : 'p-3 space-y-2.5'}`}>
+            {/* GROUP 1: INFRASTRUCTURE & DOCKER */}
+            <SidebarDropdownGroup
+              collapsed={sidebarCollapsed}
+              open={openMenuGroups.infra}
+              onToggle={() => toggleMenuGroup('infra')}
+              title={lang === 'vi' ? 'Hạ tầng & Docker' : 'Infrastructure'}
+              hasActive={['overview', 'docker', 'cluster'].includes(activeTab)}
+            >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'overview'}
+                onClick={() => setActiveTab('overview')}
+                icon={<Activity className="w-4 h-4" />}
+                label={t.systemDashboard}
+                badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'docker'}
+                onClick={() => setActiveTab('docker')}
+                icon={<Box className="w-4 h-4" />}
+                label={t.dockerManager}
+                badge="COMPOSE"
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'cluster'}
+                onClick={() => setActiveTab('cluster')}
+                icon={<Globe className="w-4 h-4" />}
+                label={t.clusterOrchestrator}
+                badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
+              />
+            </SidebarDropdownGroup>
 
-            {/* SECTION 2: SYSTEM & WORKSPACE TOOLS */}
-            <div className="pt-3 border-t border-slate-100">
-              {!sidebarCollapsed && (
-                <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {lang === 'vi' ? 'HỆ THỐNG & TIỆN ÍCH' : 'SYSTEM & TOOLS'}
-                </div>
-              )}
-              <div className="space-y-1">
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'apps'}
-                  onClick={() => setActiveTab('apps')}
-                  icon={<AppWindow className="w-4 h-4" />}
-                  label={t.appsProcesses}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'files'}
-                  onClick={() => setActiveTab('files')}
-                  icon={<FolderOpen className="w-4 h-4" />}
-                  label={t.filesFolders}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'network'}
-                  onClick={() => setActiveTab('network')}
-                  icon={<Wifi className="w-4 h-4" />}
-                  label={t.wifiNetwork}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'media'}
-                  onClick={() => setActiveTab('media')}
-                  icon={<Camera className="w-4 h-4" />}
-                  label={t.mediaStudio}
-                />
-                <CleanNavItem
-                  collapsed={sidebarCollapsed}
-                  active={activeTab === 'social'}
-                  onClick={() => setActiveTab('social')}
-                  icon={<Mail className="w-4 h-4" />}
-                  label={t.gmailFacebook}
-                  badge={unread3d.unreadCount > 0 ? String(unread3d.unreadCount) : undefined}
-                />
-              </div>
-            </div>
+            {/* GROUP 2: SHELL, SSH & SECURITY */}
+            <SidebarDropdownGroup
+              collapsed={sidebarCollapsed}
+              open={openMenuGroups.ops}
+              onToggle={() => toggleMenuGroup('ops')}
+              title={lang === 'vi' ? 'Kết nối & Bảo mật' : 'Shell & Security'}
+              hasActive={['terminal', 'vps', 'security'].includes(activeTab)}
+            >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'terminal'}
+                onClick={() => setActiveTab('terminal')}
+                icon={<Terminal className="w-4 h-4" />}
+                label={t.webTerminal}
+                badge="LIVE"
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'vps'}
+                onClick={() => setActiveTab('vps')}
+                icon={<Terminal className="w-4 h-4" />}
+                label={t.vpsManager}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'security'}
+                onClick={() => setActiveTab('security')}
+                icon={<ShieldCheck className="w-4 h-4" />}
+                label={t.securityCenter}
+                badge={secStatus.pinEnabled ? 'PIN ON' : 'LOCAL'}
+              />
+            </SidebarDropdownGroup>
+
+            {/* GROUP 3: LOCAL SYSTEM */}
+            <SidebarDropdownGroup
+              collapsed={sidebarCollapsed}
+              open={openMenuGroups.local}
+              onToggle={() => toggleMenuGroup('local')}
+              title={lang === 'vi' ? 'Máy tính cá nhân' : 'Local System'}
+              hasActive={['apps', 'files', 'network'].includes(activeTab)}
+            >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'apps'}
+                onClick={() => setActiveTab('apps')}
+                icon={<AppWindow className="w-4 h-4" />}
+                label={t.appsProcesses}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'files'}
+                onClick={() => setActiveTab('files')}
+                icon={<FolderOpen className="w-4 h-4" />}
+                label={t.filesFolders}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'network'}
+                onClick={() => setActiveTab('network')}
+                icon={<Wifi className="w-4 h-4" />}
+                label={t.wifiNetwork}
+              />
+            </SidebarDropdownGroup>
+
+            {/* GROUP 4: WORKSPACE TOOLS */}
+            <SidebarDropdownGroup
+              collapsed={sidebarCollapsed}
+              open={openMenuGroups.tools}
+              onToggle={() => toggleMenuGroup('tools')}
+              title={lang === 'vi' ? 'Tiện ích mở rộng' : 'Workspace Tools'}
+              hasActive={['media', 'social'].includes(activeTab)}
+            >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'media'}
+                onClick={() => setActiveTab('media')}
+                icon={<Camera className="w-4 h-4" />}
+                label={t.mediaStudio}
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'social'}
+                onClick={() => setActiveTab('social')}
+                icon={<Mail className="w-4 h-4" />}
+                label={t.gmailFacebook}
+                badge={unread3d.unreadCount > 0 ? String(unread3d.unreadCount) : undefined}
+              />
+            </SidebarDropdownGroup>
 
             {/* SECTION 3: AI & QUICK CONTROLS */}
             <div className="pt-3 border-t border-slate-100 space-y-1.5">
@@ -1542,6 +1577,47 @@ function OneCommandModal({ t, onClose }: { t: typeof translations['en']; onClose
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SidebarDropdownGroup({
+  collapsed,
+  open,
+  onToggle,
+  title,
+  hasActive,
+  children,
+}: {
+  collapsed: boolean;
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+  hasActive: boolean;
+  children: React.ReactNode;
+}) {
+  if (collapsed) {
+    return <div className="space-y-1 pb-2 border-b border-slate-100 last:border-b-0">{children}</div>;
+  }
+
+  return (
+    <div className="pb-2 border-b border-slate-100/80 last:border-b-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 transition cursor-pointer"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {hasActive && <span className="w-1.5 h-1.5 rounded-full bg-[#F26522] shrink-0" />}
+          <span className="truncate">{title}</span>
+        </div>
+        {open ? (
+          <ChevronUp className="w-3.5 h-3.5 opacity-70 shrink-0" />
+        ) : (
+          <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+        )}
+      </button>
+      {open && <div className="mt-1 space-y-0.5 pl-1">{children}</div>}
     </div>
   );
 }

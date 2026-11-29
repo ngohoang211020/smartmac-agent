@@ -48,8 +48,11 @@ import {
   Video,
   Mic,
   Download,
+  Box,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
+import { DockerComposePage } from './components/DockerComposePage';
+import { SecurityAuditPage } from './components/SecurityAuditPage';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -129,7 +132,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'apps' | 'files' | 'network' | 'social' | 'vps' | 'cluster' | 'media';
+type ActiveTab = 'overview' | 'docker' | 'cluster' | 'vps' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -443,15 +446,20 @@ export default function App() {
               </span>
             </div>
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522] border border-orange-200">
-              OSS
+              DEVOPS
             </span>
           </div>
 
           <div className="p-3.5 space-y-5">
-            {/* SECTION 1: MY COMPUTER (Clean, Direct, Zero-Clutter Navigation) */}
+            {/* SECTION 1: DEVOPS CORE (Highlighted Core Pages) */}
             <div>
-              <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {lang === 'vi' ? 'MÁY TÍNH CỦA TÔI' : 'MY COMPUTER'}
+              <div className="px-3 mb-2 flex items-center justify-between">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F26522]">
+                  {lang === 'vi' ? 'CỐT LÕI DEVOPS' : 'DEVOPS CORE'}
+                </span>
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-[#F26522]">
+                  CORE
+                </span>
               </div>
               <div className="space-y-1">
                 <CleanNavItem
@@ -461,6 +469,42 @@ export default function App() {
                   label={t.systemDashboard}
                   badge={snapshot ? `${snapshot.cpu.currentLoad}%` : undefined}
                 />
+                <CleanNavItem
+                  active={activeTab === 'docker'}
+                  onClick={() => setActiveTab('docker')}
+                  icon={<Box className="w-4 h-4" />}
+                  label={t.dockerManager}
+                  badge="COMPOSE"
+                />
+                <CleanNavItem
+                  active={activeTab === 'cluster'}
+                  onClick={() => setActiveTab('cluster')}
+                  icon={<Globe className="w-4 h-4" />}
+                  label={t.clusterOrchestrator}
+                  badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
+                />
+                <CleanNavItem
+                  active={activeTab === 'vps'}
+                  onClick={() => setActiveTab('vps')}
+                  icon={<Terminal className="w-4 h-4" />}
+                  label={t.vpsManager}
+                />
+                <CleanNavItem
+                  active={activeTab === 'security'}
+                  onClick={() => setActiveTab('security')}
+                  icon={<ShieldCheck className="w-4 h-4" />}
+                  label={t.securityCenter}
+                  badge={secStatus.pinEnabled ? 'PIN ON' : 'LOCAL'}
+                />
+              </div>
+            </div>
+
+            {/* SECTION 2: SYSTEM & WORKSPACE TOOLS */}
+            <div className="pt-3 border-t border-slate-100">
+              <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {lang === 'vi' ? 'HỆ THỐNG & TIỆN ÍCH' : 'SYSTEM & TOOLS'}
+              </div>
+              <div className="space-y-1">
                 <CleanNavItem
                   active={activeTab === 'apps'}
                   onClick={() => setActiveTab('apps')}
@@ -484,28 +528,6 @@ export default function App() {
                   onClick={() => setActiveTab('media')}
                   icon={<Camera className="w-4 h-4" />}
                   label={t.mediaStudio}
-                />
-              </div>
-            </div>
-
-            {/* SECTION 2: SERVERS & CLOUD */}
-            <div className="pt-3 border-t border-slate-100">
-              <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {lang === 'vi' ? 'MÁY CHỦ & GMAIL' : 'SERVERS & GMAIL'}
-              </div>
-              <div className="space-y-1">
-                <CleanNavItem
-                  active={activeTab === 'cluster'}
-                  onClick={() => setActiveTab('cluster')}
-                  icon={<Globe className="w-4 h-4" />}
-                  label={t.clusterOrchestrator}
-                  badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
-                />
-                <CleanNavItem
-                  active={activeTab === 'vps'}
-                  onClick={() => setActiveTab('vps')}
-                  icon={<Terminal className="w-4 h-4" />}
-                  label={t.vpsManager}
                 />
                 <CleanNavItem
                   active={activeTab === 'social'}
@@ -697,19 +719,22 @@ export default function App() {
 
             {/* Security Shield / Admin PIN Lock Icon */}
             <button
-              onClick={() => setSecModalOpen(true)}
-              className={`p-2 rounded-lg border transition cursor-pointer flex items-center gap-1 ${
+              onClick={() => setActiveTab('security')}
+              className={`p-2 rounded-lg border transition cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
                 secStatus.pinEnabled
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                   : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
               }`}
               title={
                 lang === 'vi'
-                  ? 'Bảo mật & Khóa mã PIN Quản trị (127.0.0.1 Protected)'
-                  : 'Security & Admin PIN Lock (127.0.0.1 Protected)'
+                  ? 'Trung tâm Bảo mật & Nhật ký Audit (127.0.0.1 Protected)'
+                  : 'Security Center & Audit Log (127.0.0.1 Protected)'
               }
             >
               <ShieldCheck className="w-4 h-4" />
+              <span className="hidden md:inline text-[11px]">
+                {secStatus.pinEnabled ? 'PIN ON' : 'SEC'}
+              </span>
             </button>
 
             {/* App-Only Light / Dark Background Toggle Icon */}
@@ -1084,12 +1109,21 @@ export default function App() {
                 ))}
               </div>
 
-              <button
-                onClick={() => setActiveTab('cluster')}
-                className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#F26522] border border-orange-200 text-[11px] font-bold shrink-0 cursor-pointer"
-              >
-                {lang === 'vi' ? '+ Quản lý Cụm VM' : '+ Manage VM Fleet'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setActiveTab('docker')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
+                >
+                  <Box className="w-3 h-3 text-[#F26522]" />
+                  <span>Docker</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('cluster')}
+                  className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#F26522] border border-orange-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  {lang === 'vi' ? '+ Quản lý Cụm VM' : '+ Manage VM Fleet'}
+                </button>
+              </div>
             </div>
 
             {/* Active Tab View (keyed by activeNodeId so switching VMs cleanly reloads each module!) */}
@@ -1101,6 +1135,21 @@ export default function App() {
                   history={history}
                   onNavigate={setActiveTab}
                   onOpenAgent={() => setAgentOpen(true)}
+                  onToast={showToast}
+                />
+              )}
+              {activeTab === 'docker' && (
+                <DockerComposePage
+                  lang={lang}
+                  activeNodeId={activeNodeId}
+                  clusterNodes={clusterNodes}
+                  onToast={showToast}
+                />
+              )}
+              {activeTab === 'security' && (
+                <SecurityAuditPage
+                  lang={lang}
+                  onSecurityUpdated={checkSecurityStatus}
                   onToast={showToast}
                 />
               )}

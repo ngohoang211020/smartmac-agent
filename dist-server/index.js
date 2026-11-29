@@ -15,7 +15,7 @@ import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
-import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, } from './security.js';
+import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, revokeAllSessions, recordAuditEvent, getAuditLogs, clearAuditLogs, } from './security.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
@@ -93,7 +93,13 @@ app.post('/api/security/verify', (req, res) => {
     const { pin } = req.body;
     const result = verifySecurityPin(String(pin || ''));
     if (!result.ok) {
-        return res.status(401).json({ ok: false, message: 'Invalid Admin PIN' });
+        return res.status(401).json({
+            ok: false,
+            retryAfterSec: result.retryAfterSec,
+            message: result.retryAfterSec
+                ? `Too many failed attempts. Try again in ${result.retryAfterSec}s.`
+                : 'Invalid Admin PIN',
+        });
     }
     res.json(result);
 });
@@ -108,6 +114,42 @@ app.post('/api/security/set-pin', async (req, res) => {
     }
     const result = await saveSecurityPin(newPin ? String(newPin) : null);
     res.json(result);
+});
+app.post('/api/security/logout-all', (_req, res) => {
+    res.json(revokeAllSessions());
+});
+app.get('/api/security/audit', (req, res) => {
+    const limit = Number(req.query.limit) || 80;
+    res.json({ logs: getAuditLogs(limit) });
+});
+app.delete('/api/security/audit', (_req, res) => {
+    clearAuditLogs();
+    res.json({ ok: true });
+});
+// Automatic DevOps Audit Trail for sensitive POST/DELETE mutations
+app.use('/api', (req, _res, next) => {
+    if (req.method === 'POST' || req.method === 'DELETE') {
+        const p = req.path;
+        if (p.includes('/docker/action')) {
+            recordAuditEvent('docker', String(req.body?.action || 'action'), String(req.body?.containerId || p), 'ok');
+        }
+        else if (p.startsWith('/cluster/broadcast')) {
+            recordAuditEvent('cluster', 'broadcast_cmd', 'fleet', 'ok', String(req.body?.command || ''));
+        }
+        else if (p.startsWith('/cluster/nodes')) {
+            recordAuditEvent('cluster', req.method === 'DELETE' ? 'remove_node' : 'add_node', String(req.body?.name || p), 'ok');
+        }
+        else if (p.startsWith('/vps/') && (p.endsWith('/exec') || p.endsWith('/open-terminal'))) {
+            recordAuditEvent('vps', p.endsWith('/exec') ? 'ssh_exec' : 'open_terminal', p, 'ok', String(req.body?.command || ''));
+        }
+        else if (p.startsWith('/apps/uninstall') || p.startsWith('/processes/kill')) {
+            recordAuditEvent('system', p.includes('uninstall') ? 'uninstall_app' : 'kill_process', String(req.body?.appName || req.body?.pid || ''), 'ok');
+        }
+        else if (p.startsWith('/files/trash')) {
+            recordAuditEvent('files', 'move_to_trash', String(req.body?.path || ''), 'ok');
+        }
+    }
+    next();
 });
 // --- SYSTEM & HARDWARE ROUTES ---
 app.get('/api/system/snapshot', async (_req, res) => {

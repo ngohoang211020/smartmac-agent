@@ -48,7 +48,7 @@ export function AlertsPage({
   const isVi = lang === 'vi';
   const [config, setConfig] = useState<AlertConfig>({
     enabled: false,
-    deliveryMode: 'gmail',
+    deliveryMode: 'relay',
     relayUrl: '',
     recipientEmail: '',
     cooldownMinutes: 15,
@@ -321,7 +321,7 @@ export function AlertsPage({
           </button>
           <button
             onClick={handleSendTest}
-            disabled={testing || (config.deliveryMode === 'gmail' ? !gmailConnected : !config.relayUrl)}
+            disabled={testing || (config.deliveryMode === 'gmail' ? !gmailConnected : !config.recipientEmail.trim())}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1B2537] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-40"
           >
             <Send className="w-3.5 h-3.5 text-[#F26522]" />
@@ -330,40 +330,42 @@ export function AlertsPage({
         </div>
       </div>
 
-      {/* Gmail Connection Status */}
-      {!gmailConnected ? (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5 text-amber-900">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>{isVi ? 'Chưa kết nối Gmail OAuth 2.0:' : 'Gmail OAuth 2.0 not connected:'}</strong>{' '}
-              {isVi
-                ? 'Kết nối tài khoản Gmail của bạn để SmartMac có thể gửi email cảnh báo tự động.'
-                : 'Connect your Gmail account so SmartMac can send automated alert emails.'}
-            </span>
+      {/* Gmail Connection Status (only needed when user chooses Personal Gmail mode) */}
+      {config.deliveryMode === 'gmail' && (
+        !gmailConnected ? (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>{isVi ? 'Chưa kết nối Gmail cá nhân:' : 'Personal Gmail not connected:'}</strong>{' '}
+                {isVi
+                  ? 'Kết nối tài khoản Gmail của bạn hoặc chuyển sang "Gửi tự động qua SmartMac" bên dưới (không cần đăng nhập Gmail).'
+                  : 'Connect your Gmail account or switch to "SmartMac Auto-Send" below (no Gmail login needed).'}
+              </span>
+            </div>
+            <button
+              onClick={onOpenGmailConnect}
+              className="px-3.5 py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{isVi ? 'Kết Nối Gmail Ngay' : 'Connect Gmail Now'}</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
           </div>
-          <button
-            onClick={onOpenGmailConnect}
-            className="px-3.5 py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>{isVi ? 'Kết Nối Gmail Ngay' : 'Connect Gmail Now'}</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        </div>
-      ) : (
-        <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs text-emerald-800">
-          <div className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>
-              {isVi ? 'Kênh gửi cảnh báo Gmail đã sẵn sàng:' : 'Gmail Alert Channel Ready:'}{' '}
-              <strong className="font-mono">{gmailEmail}</strong>
-            </span>
+        ) : (
+          <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs text-emerald-800">
+            <div className="flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>
+                {isVi ? 'Kênh gửi Gmail cá nhân đã sẵn sàng:' : 'Personal Gmail Ready:'}{' '}
+                <strong className="font-mono">{gmailEmail}</strong>
+              </span>
+            </div>
+            <button onClick={onOpenGmailConnect} className="text-emerald-700 hover:underline font-bold cursor-pointer">
+              {isVi ? 'Mở Kết nối Gmail →' : 'Open Gmail →'}
+            </button>
           </div>
-          <button onClick={onOpenGmailConnect} className="text-emerald-700 hover:underline font-bold cursor-pointer">
-            {isVi ? 'Mở Gmail Hub →' : 'Open Gmail Hub →'}
-          </button>
-        </div>
+        )
       )}
 
       {/* 1-Click Alert Preset Templates */}
@@ -429,50 +431,42 @@ export function AlertsPage({
           </label>
         </div>
 
-        {/* Delivery Channel Selector: SmartMac Brevo Relay vs Personal Gmail */}
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-bold text-slate-800">
-              {isVi ? 'Kênh gửi email cảnh báo:' : 'Email Delivery Channel:'}
+        {/* Simple Delivery Channel Selector (Zero Technical Jargon!) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-bold text-slate-800 block">
+              {isVi ? 'Cách gửi email cảnh báo' : 'How to send alert emails'}
             </span>
-            <div className="flex rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => setConfig({ ...config, deliveryMode: 'relay' })}
-                className={`px-3 py-1 rounded-md cursor-pointer transition ${
-                  config.deliveryMode === 'relay' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
-                }`}
-              >
-                🚀 {isVi ? 'SmartMac Relay (Resend — Không cần đăng nhập Gmail)' : 'SmartMac Relay (Resend — Zero Setup)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfig({ ...config, deliveryMode: 'gmail' })}
-                className={`px-3 py-1 rounded-md cursor-pointer transition ${
-                  config.deliveryMode === 'gmail' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
-                }`}
-              >
-                📧 {isVi ? 'Tự gửi bằng Gmail cá nhân' : 'Personal Gmail'}
-              </button>
-            </div>
+            <span className="text-[11px] text-slate-500">
+              {config.deliveryMode === 'relay'
+                ? isVi
+                  ? 'Hệ thống SmartMac tự gửi trực tiếp tới email của bạn — chỉ cần nhập Email bên dưới.'
+                  : 'SmartMac sends alerts directly to your inbox — just enter your email below.'
+                : isVi
+                ? 'Gửi đi bằng chính tài khoản Gmail bạn đã kết nối.'
+                : 'Sends using your own connected Gmail account.'}
+            </span>
           </div>
-
-          {config.deliveryMode === 'relay' && (
-            <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                {isVi
-                  ? 'SmartMac Relay Worker URL (Deploy miễn phí từ thư mục relay-worker/)'
-                  : 'SmartMac Relay Worker URL (Free Cloudflare Worker from relay-worker/)'}
-              </label>
-              <input
-                type="url"
-                value={config.relayUrl}
-                onChange={(e) => setConfig({ ...config, relayUrl: e.target.value })}
-                placeholder="https://smartmac-alert-relay.<your-subdomain>.workers.dev"
-                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 font-mono text-xs text-slate-800"
-              />
-            </div>
-          )}
+          <div className="flex rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setConfig({ ...config, deliveryMode: 'relay' })}
+              className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                config.deliveryMode === 'relay' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              🚀 {isVi ? 'Gửi tự động qua SmartMac' : 'SmartMac Auto-Send'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfig({ ...config, deliveryMode: 'gmail' })}
+              className={`px-3 py-1 rounded-md cursor-pointer transition ${
+                config.deliveryMode === 'gmail' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              📧 {isVi ? 'Gmail cá nhân' : 'My Own Gmail'}
+            </button>
+          </div>
         </div>
 
         {/* Recipient & Cooldown */}

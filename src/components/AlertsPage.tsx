@@ -56,6 +56,7 @@ export function AlertsPage({
     alertOnVmOffline: true,
   });
   const [watchedText, setWatchedText] = useState('');
+  const [localContainers, setLocalContainers] = useState<Array<{ id: string; name: string; state: string; image: string }>>([]);
   const [gmailConnected, setGmailConnected] = useState(false);
   const [gmailEmail, setGmailEmail] = useState('');
   const [history, setHistory] = useState<AlertHistoryItem[]>([]);
@@ -65,7 +66,10 @@ export function AlertsPage({
 
   const loadAlerts = async () => {
     try {
-      const res = await fetch('/api/alerts/config');
+      const [res, dRes] = await Promise.all([
+        fetch('/api/alerts/config'),
+        fetch('/api/cluster/nodes/local/docker').catch(() => null),
+      ]);
       const data = await res.json();
       if (data.config) {
         setConfig(data.config);
@@ -74,9 +78,25 @@ export function AlertsPage({
       setGmailConnected(Boolean(data.gmailConnected));
       setGmailEmail(data.gmailEmail || '');
       setHistory(data.history || []);
+      if (dRes && dRes.ok) {
+        const dData = await dRes.json();
+        setLocalContainers(dData.containers || []);
+      }
     } catch {
       // ignore
     }
+  };
+
+  const selectedWatchedList = watchedText
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const toggleWatchedContainer = (name: string) => {
+    const set = new Set(selectedWatchedList);
+    if (set.has(name)) set.delete(name);
+    else set.add(name);
+    setWatchedText(Array.from(set).join(', '));
   };
 
   useEffect(() => {
@@ -479,7 +499,7 @@ export function AlertsPage({
 
         {/* Service Health Checkboxes */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
             <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
               <input
                 type="checkbox"
@@ -487,19 +507,67 @@ export function AlertsPage({
                 onChange={(e) => setConfig({ ...config, alertOnDockerDown: e.target.checked })}
                 className="accent-[#F26522] w-4 h-4"
               />
-              <span>{isVi ? 'Báo ngay khi Docker Container bị dừng (Down)' : 'Alert when any Docker Container is Down'}</span>
+              <span>{isVi ? 'Báo ngay khi Docker Container bị dừng (Down)' : 'Alert when Docker Container is Down'}</span>
             </label>
-            <input
-              type="text"
-              value={watchedText}
-              onChange={(e) => setWatchedText(e.target.value)}
-              placeholder={
-                isVi
-                  ? 'Tên container cụ thể (cách nhau dấu phẩy, để trống = theo dõi tất cả)'
-                  : 'Specific container names (comma-separated, blank = watch all)'
-              }
-              className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-mono text-[11px]"
-            />
+
+            {config.alertOnDockerDown && (
+              <div className="space-y-2">
+                <div className="text-[11px] text-slate-500">
+                  {isVi
+                    ? 'Chọn container cụ thể cần canh gác (bỏ trống = theo dõi tất cả):'
+                    : 'Pick specific containers to watch (none selected = watch all):'}
+                </div>
+                {localContainers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setWatchedText('')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        selectedWatchedList.length === 0
+                          ? 'bg-[#1B2537] text-white border-[#1B2537]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isVi ? 'Tất cả container' : 'All containers'}
+                    </button>
+                    {localContainers.map((c) => {
+                      const picked = selectedWatchedList.includes(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => toggleWatchedContainer(c.name)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+                            picked
+                              ? 'bg-[#F26522] text-white border-[#F26522]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+                          }`}
+                          title={c.image}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              picked ? 'bg-white' : c.state === 'running' ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          <span>{c.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={watchedText}
+                  onChange={(e) => setWatchedText(e.target.value)}
+                  placeholder={
+                    isVi
+                      ? 'Hoặc gõ tên container (cách nhau dấu phẩy)...'
+                      : 'Or type container names (comma-separated)...'
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-mono text-[11px]"
+                />
+              </div>
+            )}
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center">

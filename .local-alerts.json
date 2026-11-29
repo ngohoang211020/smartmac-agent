@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "recipientEmail": "",
+  "cooldownMinutes": 10,
+  "cpuThreshold": 90,
+  "ramThreshold": 90,
+  "diskThreshold": 90,
+  "alertOnDockerDown": true,
+  "watchedContainers": [],
+  "alertOnVmOffline": true
+}

@@ -1,0 +1,13 @@
+# Exclude VCS, local configs, and macOS desktop build files from Docker image
+.git
+.github
+node_modules
+desktop
+smartmac-data
+.local-agent-config.json
+.local-vps-servers.json
+.local-cluster-nodes.json
+.local-security.json
+.env
+*.log
+.DS_Store

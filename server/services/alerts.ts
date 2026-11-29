@@ -7,7 +7,8 @@ import { loadConfig, sendGmailMessage } from './social.js';
 import { recordAuditEvent } from '../security.js';
 
 const ALERTS_CONFIG_PATH = path.join(process.cwd(), '.local-alerts.json');
-export const DEFAULT_ALERT_RELAY_URL = process.env.SMARTMAC_ALERT_RELAY_URL || '';
+export const DEFAULT_ALERT_RELAY_URL =
+  process.env.SMARTMAC_ALERT_RELAY_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
 
 export interface AlertRuleConfig {
   enabled: boolean;

@@ -15,6 +15,7 @@ import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal
 import { getRemoteAccessStatus, startCloudflareTunnel, stopCloudflareTunnel, installCloudflaredTool, } from './services/remoteAccess.js';
 import { loadAlertConfig, saveAlertConfig, getAlertHistory, sendTestAlertEmail, evaluateAlertRules, startAlertMonitorLoop, } from './services/alerts.js';
 import { getOrCreateHubToken, regenerateHubToken, fetchHubNodes, deleteHubNode, dispatchHubCommand, startHubAgentLoopIfConfigured, DEFAULT_HUB_URL, } from './services/hub.js';
+import { listUptimeMonitors, saveUptimeMonitor, togglePauseUptimeMonitor, deleteUptimeMonitor, checkSingleMonitor, startUptimeMonitorLoop, } from './services/uptime.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
@@ -167,6 +168,34 @@ app.post('/api/alerts/check-now', async (req, res) => {
 });
 startAlertMonitorLoop();
 startHubAgentLoopIfConfigured();
+startUptimeMonitorLoop();
+// --- UPTIME KUMA-STYLE HTTP & SSL ENDPOINT MONITOR ROUTES ---
+app.get('/api/uptime/monitors', async (_req, res) => {
+    res.json({ monitors: await listUptimeMonitors() });
+});
+app.post('/api/uptime/monitors', async (req, res) => {
+    try {
+        const monitors = await saveUptimeMonitor(req.body || {});
+        res.json({ ok: true, monitors });
+    }
+    catch (err) {
+        res.status(400).json({ ok: false, message: err.message });
+    }
+});
+app.post('/api/uptime/monitors/:id/check', async (req, res) => {
+    const monitor = await checkSingleMonitor(req.params.id);
+    if (!monitor)
+        return res.status(404).json({ ok: false, message: 'Monitor not found' });
+    res.json({ ok: true, monitor, monitors: await listUptimeMonitors() });
+});
+app.post('/api/uptime/monitors/:id/pause', async (req, res) => {
+    const monitors = await togglePauseUptimeMonitor(req.params.id);
+    res.json({ ok: true, monitors });
+});
+app.delete('/api/uptime/monitors/:id', async (req, res) => {
+    const monitors = await deleteUptimeMonitor(req.params.id);
+    res.json({ ok: true, monitors });
+});
 // Automatic DevOps Audit Trail for sensitive POST/DELETE mutations
 app.use('/api', (req, _res, next) => {
     if (req.method === 'POST' || req.method === 'DELETE') {

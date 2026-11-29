@@ -648,17 +648,17 @@ export function DockerComposePage({
           </p>
         </div>
       ) : subTab === 'metrics' ? (
-        /* ================= LIVE METRICS TAB ================= */
+        /* ================= DOZZLE-STYLE LIVE METRICS TABLE ================= */
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                {isVi ? 'Hiệu Năng Trực Tiếp Các Container Đang Chạy' : 'Live Running Container Metrics'}
+                {isVi ? 'Bảng Hiệu Năng Trực Tiếp (Kiểu Dozzle)' : 'Live Container Metrics Table (Dozzle Style)'}
               </h3>
               <p className="text-xs text-slate-500">
                 {isVi
-                  ? 'Theo dõi CPU %, RAM %, lưu lượng Mạng (Net I/O), Đọc/Ghi Đĩa (Block I/O) và số tiến trình (PIDs) theo thời gian thực.'
-                  : 'Monitor live CPU %, Memory %, Network I/O, Disk Block I/O, and active PIDs across all running containers.'}
+                  ? 'Bấm trực tiếp vào bất kỳ dòng container nào để mở Live Logs ngay lập tức.'
+                  : 'Click any container row to jump straight into its syntax-highlighted Live Logs.'}
               </p>
             </div>
             <button
@@ -670,7 +670,7 @@ export function DockerComposePage({
               }`}
             >
               <span className={`w-2 h-2 rounded-full ${metricsLive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-              <span>{metricsLive ? (isVi ? 'Tự cập nhật mỗi 3s: BẬT' : 'Auto-Refresh 3s: ON') : 'Auto-Refresh: OFF'}</span>
+              <span>{metricsLive ? (isVi ? 'Live 3s: BẬT' : 'Live 3s: ON') : 'Live: OFF'}</span>
             </button>
           </div>
 
@@ -679,89 +679,101 @@ export function DockerComposePage({
               {isVi ? 'Hiện không có container nào đang chạy.' : 'No containers are currently running.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {stats.runningList.map((c) => {
-                const cpuNum = parsePercent(c.cpuPercent);
-                const memNum = parsePercent(c.memPercent);
-                return (
-                  <div
-                    key={c.id}
-                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                          <span className="font-extrabold text-sm text-slate-900 truncate">{c.name}</span>
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400 truncate">{c.image}</div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => openLogExplorer(c)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                        >
-                          Logs
-                        </button>
-                        <button
-                          onClick={() => handleAction(c, 'restart')}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold cursor-pointer"
-                        >
-                          Restart
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* CPU Progress Bar */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-semibold text-slate-600">CPU Usage</span>
-                        <span className="font-mono font-bold text-indigo-700">{c.cpuPercent}</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            cpuNum > 80 ? 'bg-rose-500' : cpuNum > 40 ? 'bg-amber-500' : 'bg-indigo-500'
-                          }`}
-                          style={{ width: `${Math.max(cpuNum, 2)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Memory Progress Bar */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-semibold text-slate-600">Memory ({c.memUsage})</span>
-                        <span className="font-mono font-bold text-[#F26522]">{c.memPercent}</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            memNum > 85 ? 'bg-rose-500' : memNum > 60 ? 'bg-amber-500' : 'bg-[#F26522]'
-                          }`}
-                          style={{ width: `${Math.max(memNum, 2)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Net I/O, Block I/O, PIDs */}
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                      <div className="p-2 rounded-lg bg-slate-50">
-                        <span className="text-slate-400 block">Network I/O</span>
-                        <span className="font-mono font-bold text-slate-800">{c.netIO || '--'}</span>
-                      </div>
-                      <div className="p-2 rounded-lg bg-slate-50">
-                        <span className="text-slate-400 block">Disk I/O</span>
-                        <span className="font-mono font-bold text-slate-800">{c.blockIO || '--'}</span>
-                      </div>
-                      <div className="p-2 rounded-lg bg-slate-50">
-                        <span className="text-slate-400 block">Active PIDs</span>
-                        <span className="font-mono font-bold text-slate-800">{c.pids || '0'}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Container Name</th>
+                    <th className="py-3 px-3">Created</th>
+                    <th className="py-3 px-4 min-w-[160px]">CPU</th>
+                    <th className="py-3 px-4 min-w-[190px]">Memory</th>
+                    <th className="py-3 px-3">Network I/O</th>
+                    <th className="py-3 px-3">Disk I/O</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {stats.runningList.map((c) => {
+                    const cpuNum = parsePercent(c.cpuPercent);
+                    const memNum = parsePercent(c.memPercent);
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => openLogExplorer(c)}
+                        className="hover:bg-orange-50/40 transition cursor-pointer"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                <span className="truncate max-w-[200px]">{c.name}</span>
+                                {c.composeProject && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                                    {c.composeProject}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400 truncate max-w-[240px]">{c.image}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{c.createdAt}</td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  cpuNum > 75 ? 'bg-rose-500' : cpuNum > 35 ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.max(cpuNum, 3)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono font-bold text-slate-700 w-12 text-right">{c.cpuPercent}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  memNum > 80 ? 'bg-rose-500' : memNum > 55 ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.max(memNum, 3)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono font-bold text-slate-700 whitespace-nowrap text-[11px]">
+                              {c.memUsage.split('/')[0]?.trim() || c.memUsage}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                          {c.netIO || '--'}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                          {c.blockIO || '--'}
+                        </td>
+                        <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              onClick={() => openLogExplorer(c)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Logs
+                            </button>
+                            <button
+                              onClick={() => handleAction(c, 'restart')}
+                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              Restart
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1010,17 +1022,24 @@ export function DockerComposePage({
         </div>
       )}
 
-      {/* ================= ADVANCED DOCKER LOG SEARCH & FILTER MODAL ================= */}
+      {/* ================= DOZZLE-STYLE LOG EXPLORER MODAL (CONTAINER SWITCHER + SYNTAX COLORS) ================= */}
       {logTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#0B1120] text-slate-100 rounded-2xl border border-slate-700 shadow-2xl max-w-5xl w-full overflow-hidden flex flex-col max-h-[86vh]">
-            {/* Modal Header */}
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-[#0B1120] text-slate-100 rounded-2xl border border-slate-700 shadow-2xl max-w-6xl w-full overflow-hidden flex flex-col h-[88vh]">
+            {/* Modal Header with Live Container CPU/MEM Pills */}
             <div className="px-4 py-3 bg-[#111827] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                 <Terminal className="w-4 h-4 text-[#F26522]" />
-                <span>Log Explorer: {logTarget.name}</span>
+                <span>{logTarget.name}</span>
+                <span className="text-[11px] font-mono text-slate-400 hidden sm:inline">{logTarget.image}</span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-400 font-mono text-[10px]">
+                  CPU {logTarget.cpuPercent}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[10px]">
+                  MEM {logTarget.memUsage.split('/')[0]?.trim() || logTarget.memUsage}
+                </span>
                 <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">
-                  {filteredLogLines.length} / {logLines.length} lines
+                  {filteredLogLines.length}/{logLines.length}
                 </span>
               </div>
 
@@ -1071,100 +1090,161 @@ export function DockerComposePage({
               </div>
             </div>
 
-            {/* Search & Condition Filter Bar */}
-            <div className="px-4 py-2.5 bg-[#0F172A] border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={logQuery}
-                  onChange={(e) => setLogQuery(e.target.value)}
-                  placeholder={isVi ? 'Tìm từ khóa trong logs (vd: error, timeout, 500, user)...' : 'Search logs keyword (e.g. error, timeout, 500)...'}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F26522]"
-                />
-              </div>
-
-              <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
-                <Filter className="w-3 h-3 text-slate-400 ml-1" />
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'error', label: 'ERROR' },
-                    { id: 'warn', label: 'WARN' },
-                    { id: 'info', label: 'INFO' },
-                    { id: 'http_err', label: '4xx/5xx' },
-                  ] as const
-                ).map((lv) => (
-                  <button
-                    key={lv.id}
-                    onClick={() => setLogLevel(lv.id)}
-                    className={`px-2 py-0.5 rounded font-bold text-[11px] cursor-pointer ${
-                      logLevel === lv.id
-                        ? lv.id === 'error' || lv.id === 'http_err'
-                          ? 'bg-rose-600 text-white'
-                          : lv.id === 'warn'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-[#F26522] text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {lv.label}
-                  </button>
-                ))}
-              </div>
-
-              <select
-                value={logSince}
-                onChange={(e) => {
-                  setLogSince(e.target.value);
-                  fetchContainerLogs(logTarget, { since: e.target.value });
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-semibold"
-              >
-                <option value="all">{isVi ? 'Mọi thời gian' : 'All time'}</option>
-                <option value="15m">{isVi ? '15 phút qua' : 'Last 15m'}</option>
-                <option value="1h">{isVi ? '1 giờ qua' : 'Last 1h'}</option>
-                <option value="24h">{isVi ? '24 giờ qua' : 'Last 24h'}</option>
-              </select>
-
-              <select
-                value={logTail}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setLogTail(next);
-                  fetchContainerLogs(logTarget, { tail: next });
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-semibold"
-              >
-                <option value={100}>100 lines</option>
-                <option value={300}>300 lines</option>
-                <option value={1000}>1000 lines</option>
-              </select>
-            </div>
-
-            {/* Log Lines Body */}
-            <div className="p-4 font-mono text-[11px] leading-relaxed overflow-auto flex-1 space-y-0.5">
-              {filteredLogLines.length === 0 ? (
-                <div className="text-center text-slate-500 py-10">
-                  {isVi ? 'Không có dòng log nào khớp điều kiện lọc.' : 'No log lines match your filter.'}
+            {/* Body Split: Left Container Switcher Sidebar (Dozzle) + Right Filter & Logs */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {/* Left Container List Switcher */}
+              <div className="hidden md:flex w-56 bg-[#0F172A] border-r border-slate-800 flex-col overflow-y-auto p-2 space-y-1 shrink-0">
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Containers ({containers.length})
                 </div>
-              ) : (
-                filteredLogLines.map((line, i) => {
-                  const isErr = /(error|fatal|exception|panic|500|502|503)/i.test(line);
-                  const isWarn = /(warn|warning|404|401|403)/i.test(line);
+                {containers.map((c) => {
+                  const isActive = c.id === logTarget.id;
                   return (
-                    <div
-                      key={i}
-                      className={`whitespace-pre-wrap break-all px-1.5 py-0.5 rounded hover:bg-slate-800/60 ${
-                        isErr ? 'text-rose-400 bg-rose-950/20' : isWarn ? 'text-amber-300' : 'text-emerald-300/95'
+                    <button
+                      key={c.id}
+                      onClick={() => {
+                        setLogTarget(c);
+                        fetchContainerLogs(c);
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 font-bold'
+                          : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
                       }`}
                     >
-                      <span className="text-slate-600 select-none mr-2">{String(i + 1).padStart(3, ' ')}</span>
-                      {highlightMatch(line, logQuery)}
-                    </div>
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          c.state === 'running' ? 'bg-emerald-400' : 'bg-slate-600'
+                        }`}
+                      />
+                      <span className="truncate">{c.name}</span>
+                    </button>
                   );
-                })
-              )}
+                })}
+              </div>
+
+              {/* Right: Filter Bar + Syntax-Highlighted Log Stream */}
+              <div className="flex-1 flex flex-col min-w-0">
+                <div className="px-4 py-2.5 bg-[#0F172A] border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={logQuery}
+                      onChange={(e) => setLogQuery(e.target.value)}
+                      placeholder={isVi ? 'Tìm từ khóa (error, 401, timeout, user)...' : 'Search logs (error, 401, timeout)...'}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F26522]"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                    <Filter className="w-3 h-3 text-slate-400 ml-1" />
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'error', label: 'ERROR' },
+                        { id: 'warn', label: 'WARN' },
+                        { id: 'info', label: 'INFO' },
+                        { id: 'http_err', label: '4xx/5xx' },
+                      ] as const
+                    ).map((lv) => (
+                      <button
+                        key={lv.id}
+                        onClick={() => setLogLevel(lv.id)}
+                        className={`px-2 py-0.5 rounded font-bold text-[11px] cursor-pointer ${
+                          logLevel === lv.id
+                            ? lv.id === 'error' || lv.id === 'http_err'
+                              ? 'bg-rose-600 text-white'
+                              : lv.id === 'warn'
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-[#F26522] text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {lv.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    value={logSince}
+                    onChange={(e) => {
+                      setLogSince(e.target.value);
+                      fetchContainerLogs(logTarget, { since: e.target.value });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-semibold"
+                  >
+                    <option value="all">{isVi ? 'Mọi thời gian' : 'All time'}</option>
+                    <option value="15m">{isVi ? '15 phút qua' : 'Last 15m'}</option>
+                    <option value="1h">{isVi ? '1 giờ qua' : 'Last 1h'}</option>
+                    <option value="24h">{isVi ? '24 giờ qua' : 'Last 24h'}</option>
+                  </select>
+
+                  <select
+                    value={logTail}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setLogTail(next);
+                      fetchContainerLogs(logTarget, { tail: next });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-semibold"
+                  >
+                    <option value={100}>100 lines</option>
+                    <option value={300}>300 lines</option>
+                    <option value={1000}>1000 lines</option>
+                  </select>
+                </div>
+
+                {/* Syntax-Highlighted Log Lines */}
+                <div className="p-3 font-mono text-[11px] leading-relaxed overflow-auto flex-1 space-y-0.5">
+                  {filteredLogLines.length === 0 ? (
+                    <div className="text-center text-slate-500 py-10">
+                      {isVi ? 'Không có dòng log nào khớp điều kiện lọc.' : 'No log lines match your filter.'}
+                    </div>
+                  ) : (
+                    filteredLogLines.map((line, i) => {
+                      const tsMatch = line.match(/^(\d{4}-\d{2}-\d{2}T[\d:.]+Z?)\s+(.*)$/);
+                      const tsRaw = tsMatch ? tsMatch[1] : '';
+                      const body = tsMatch ? tsMatch[2] : line;
+                      const isErr = /(error|fatal|exception|panic|500|502|503)/i.test(body);
+                      const isWarn = !isErr && /(warn|warning|404|401|403)/i.test(body);
+                      const formattedTs = tsRaw
+                        ? new Date(tsRaw).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                        : '';
+                      return (
+                        <div
+                          key={i}
+                          className={`flex items-start gap-2 px-2 py-0.5 rounded hover:bg-slate-800/70 ${
+                            isErr ? 'bg-rose-950/30' : ''
+                          }`}
+                        >
+                          {formattedTs && (
+                            <span className="text-slate-500 shrink-0 select-none">{formattedTs}</span>
+                          )}
+                          <span
+                            className={`px-1.5 rounded text-[9px] font-bold shrink-0 mt-0.5 ${
+                              isErr
+                                ? 'bg-rose-900/80 text-rose-200'
+                                : isWarn
+                                ? 'bg-amber-900/70 text-amber-200'
+                                : 'bg-sky-950 text-sky-300'
+                            }`}
+                          >
+                            {isErr ? 'ERR' : isWarn ? 'WRN' : 'INF'}
+                          </span>
+                          <span
+                            className={`whitespace-pre-wrap break-all ${
+                              isErr ? 'text-rose-300' : isWarn ? 'text-amber-200' : 'text-slate-200'
+                            }`}
+                          >
+                            {highlightMatch(body, logQuery)}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

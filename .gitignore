@@ -12,3 +12,4 @@ smartmac-data/
 *.log
 .local-alerts.json
 .local-hub-token.json
+.local-uptime-monitors.json

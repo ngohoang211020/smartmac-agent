@@ -14,6 +14,7 @@ export const translations = {
     alertsCenter: 'Gmail Alerts',
     userGuide: 'User Guide',
     dockerManager: 'Docker & Compose',
+    uptimeMonitor: 'Uptime Monitor',
     webTerminal: 'Web Terminal',
     securityCenter: 'Security & Audit',
     clusterOrchestrator: 'Multi-VM Cluster',
@@ -41,6 +42,7 @@ export const translations = {
     tabTitles: {
       overview: 'DevOps System Telemetry',
       docker: 'Docker Compose, Containers & Images',
+      uptime: 'HTTP / API Uptime & SSL Monitor',
       terminal: 'Interactive DevOps Web Terminal',
       cluster: 'Multi-VM Cluster Orchestrator',
       vps: 'Agentless VPS & SSH Manager',
@@ -202,6 +204,7 @@ export const translations = {
     alertsCenter: 'Cảnh báo Gmail',
     userGuide: 'Hướng dẫn sử dụng',
     dockerManager: 'Docker & Compose',
+    uptimeMonitor: 'Uptime Monitor',
     webTerminal: 'Web Terminal',
     securityCenter: 'Bảo mật & Nhật ký',
     clusterOrchestrator: 'Cụm Máy Chủ VM',
@@ -229,6 +232,7 @@ export const translations = {
     tabTitles: {
       overview: 'Tổng Quan Hệ Thống & DevOps',
       docker: 'Quản Lý Docker Compose, Containers & Images',
+      uptime: 'Giám Sát Uptime Website / API & Chứng Chỉ SSL',
       terminal: 'Web Terminal Trực Tiếp (Interactive Shell)',
       cluster: 'Điều Phối Cụm Máy Chủ Multi-VM',
       vps: 'Quản Lý VPS Từ Xa Qua SSH',

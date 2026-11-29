@@ -62,6 +62,7 @@ import { RemoteAccessPage } from './components/RemoteAccessPage';
 import { VpsRemotePage } from './components/VpsRemotePage';
 import { AlertsPage } from './components/AlertsPage';
 import { UserGuidePage } from './components/UserGuidePage';
+import { UptimeMonitorPage } from './components/UptimeMonitorPage';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -141,7 +142,7 @@ function formatUptime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-type ActiveTab = 'overview' | 'docker' | 'terminal' | 'cluster' | 'vps' | 'remote' | 'alerts' | 'guide' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
+type ActiveTab = 'overview' | 'docker' | 'uptime' | 'terminal' | 'cluster' | 'vps' | 'remote' | 'alerts' | 'guide' | 'security' | 'apps' | 'files' | 'network' | 'social' | 'media';
 
 function openGmailMessageDirect(messageId: string) {
   if (!messageId || messageId.startsWith('demo-') || messageId.startsWith('cli-')) {
@@ -565,7 +566,7 @@ export default function App() {
               open={openMenuGroups.infra}
               onToggle={() => toggleMenuGroup('infra')}
               title={lang === 'vi' ? 'Hạ tầng & Docker' : 'Infrastructure'}
-              hasActive={['overview', 'docker', 'cluster'].includes(activeTab)}
+              hasActive={['overview', 'docker', 'uptime', 'cluster'].includes(activeTab)}
             >
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -582,6 +583,14 @@ export default function App() {
                 icon={<Box className="w-4 h-4" />}
                 label={t.dockerManager}
                 badge="COMPOSE"
+              />
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'uptime'}
+                onClick={() => setActiveTab('uptime')}
+                icon={<CheckCircle2 className="w-4 h-4" />}
+                label={t.uptimeMonitor}
+                badge="SSL"
               />
               <CleanNavItem
                 collapsed={sidebarCollapsed}
@@ -1352,6 +1361,9 @@ export default function App() {
                   clusterNodes={clusterNodes}
                   onToast={showToast}
                 />
+              )}
+              {activeTab === 'uptime' && (
+                <UptimeMonitorPage lang={lang} onToast={showToast} />
               )}
               {activeTab === 'terminal' && (
                 <WebTerminalPage lang={lang} activeNodeId={activeNodeId} />

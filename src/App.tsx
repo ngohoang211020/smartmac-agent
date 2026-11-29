@@ -3318,7 +3318,7 @@ function SocialHubTab({
   onToast: (m: string, t?: 'ok' | 'err') => void;
 }) {
   const [gmailData, setGmailData] = useState<any>(null);
-  const [configOpen, setConfigOpen] = useState(true);
+  const [configOpen, setConfigOpen] = useState(false);
 
   const [mailTo, setMailTo] = useState('');
   const [mailSubject, setMailSubject] = useState('');
@@ -3436,7 +3436,7 @@ function SocialHubTab({
     if (data.ok) {
       const checkRes = await fetch('/api/social/gmail');
       const checkData = await checkRes.json();
-      setGmail(checkData);
+      setGmailData(checkData);
       if (checkData.connected) {
         onToast(
           lang === 'vi'
@@ -3515,7 +3515,7 @@ function SocialHubTab({
       </div>
 
       {/* SIMPLIFIED 2-FIELD QUICK CONNECT CARD (Gmail + App Password — 30 Seconds, No Google Cloud Needed!) */}
-      {!gmail.connected && (
+      {!gmailData?.connected && (
         <form
           onSubmit={handleSaveConfig}
           className="bg-white p-5 rounded-xl border-2 border-orange-200 shadow-2xs space-y-4 text-xs"

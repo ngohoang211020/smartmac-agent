@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Type-check TypeScript (Frontend + Backend)
+        run: npx tsc --noEmit
+
       - name: Compile Vite UI and Express server
         run: npm run build
 
@@ -91,3 +94,61 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy-cloud-master:
+    name: Auto-Deploy to Cloud Master VM
+    needs: publish-dockerhub
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if Cloud Master SSH secret is configured
+        id: check
+        env:
+          MASTER_HOST: ${{ secrets.MASTER_SSH_HOST }}
+        run: |
+          if [ -n "$MASTER_HOST" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ MASTER_SSH_HOST secret not set — skipping Cloud Master auto-deploy."
+          fi
+
+      - name: Deploy latest SmartMac Master via SSH
+        if: steps.check.outputs.enabled == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.MASTER_SSH_HOST }}
+          username: ${{ secrets.MASTER_SSH_USER }}
+          key: ${{ secrets.MASTER_SSH_KEY }}
+          port: ${{ secrets.MASTER_SSH_PORT || '22' }}
+          envs: MASTER_IMAGE,MASTER_PORT,MASTER_CONTAINER_NAME
+          script: |
+            set -e
+            IMG="${MASTER_IMAGE:-211020/smartmac-agent:latest}"
+            PORT="${MASTER_PORT:-4000}"
+            NAME="${MASTER_CONTAINER_NAME:-smartmac-master}"
+
+            echo "🚀 Pulling $IMG..."
+            docker pull "$IMG"
+
+            echo "🔄 Swapping container $NAME (preserving smartmac_master_data volume)..."
+            docker rm -f "$NAME" 2>/dev/null || true
+            docker run -d --name "$NAME" --restart unless-stopped \
+              -p "${PORT}:4000" \
+              -e HOST=0.0.0.0 \
+              -e SMARTMAC_NODE_NAME="$(hostname)" \
+              -v smartmac_master_data:/app/data \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              "$IMG"
+
+            sleep 3
+            echo "🩺 Health check:"
+            curl -fsS "http://127.0.0.1:${PORT}/api/security/status" | head -c 240
+            echo ""
+            echo "🧹 Pruning dangling old images..."
+            docker image prune -f
+            echo "✅ Cloud Master deployed successfully!"
+        env:
+          MASTER_IMAGE: ${{ secrets.DOCKERHUB_USERNAME || '211020' }}/${{ env.IMAGE_REPO }}:latest
+          MASTER_PORT: ${{ secrets.MASTER_PORT || '4000' }}
+          MASTER_CONTAINER_NAME: ${{ secrets.MASTER_CONTAINER_NAME || 'smartmac-master' }}

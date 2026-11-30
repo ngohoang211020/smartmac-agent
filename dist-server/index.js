@@ -800,7 +800,7 @@ app.post('/api/cluster/hub/regenerate', async (_req, res) => {
     res.json({ ok: true, token, hubUrl: DEFAULT_HUB_URL });
 });
 app.get('/api/cluster/nodes', async (_req, res) => {
-    const [directNodes, hubNodes] = await Promise.all([listClusterNodes(), fetchHubNodes()]);
+    const [directNodes, hubNodes] = await Promise.all([listClusterNodes(), fetchHubNodes(true)]);
     res.json({
         nodes: [
             ...hubNodes.map((h) => ({
@@ -839,7 +839,7 @@ app.delete('/api/cluster/nodes/:id', async (req, res) => {
 });
 app.get('/api/cluster/fleet', async (_req, res) => {
     try {
-        const [directFleet, hubNodes] = await Promise.all([pollAllClusterNodes(), fetchHubNodes()]);
+        const [directFleet, hubNodes] = await Promise.all([pollAllClusterNodes(), fetchHubNodes(true)]);
         const hubFleet = hubNodes.map((h) => ({
             nodeId: h.nodeId,
             name: h.name,

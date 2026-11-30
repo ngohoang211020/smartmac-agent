@@ -99,6 +99,8 @@ export async function deleteHubNode(nodeId: string): Promise<boolean> {
         signal: AbortSignal.timeout(6000),
       }
     );
+    // Immediately invalidate cache so fleet & switcher reflect deletion right away
+    hubNodesCache = { ts: 0, nodes: hubNodesCache.nodes.filter((n) => n.nodeId !== nodeId) };
     return res.ok;
   } catch {
     return false;

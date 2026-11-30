@@ -66,6 +66,8 @@ export async function deleteHubNode(nodeId) {
             headers: { 'x-hub-token': token },
             signal: AbortSignal.timeout(6000),
         });
+        // Immediately invalidate cache so fleet & switcher reflect deletion right away
+        hubNodesCache = { ts: 0, nodes: hubNodesCache.nodes.filter((n) => n.nodeId !== nodeId) };
         return res.ok;
     }
     catch {

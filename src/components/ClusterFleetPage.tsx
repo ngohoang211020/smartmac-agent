@@ -182,10 +182,18 @@ export function ClusterFleetPage({
       variant: 'danger',
     });
     if (!ok) return;
-    await fetch(`/api/cluster/nodes/${encodeURIComponent(node.nodeId)}`, { method: 'DELETE' });
-    onToast(isVi ? 'Đã xóa VM Node' : 'Removed VM Node');
-    onNodesChanged();
-    refreshFleet();
+    const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(node.nodeId)}`, { method: 'DELETE' });
+    if (res.ok) {
+      setFleet((prev) => prev.filter((item) => item.nodeId !== node.nodeId));
+      onToast(isVi ? `Đã gỡ máy chủ "${node.name}"` : `Removed VM "${node.name}"`);
+      if (activeNodeId === node.nodeId) {
+        onOpenNodeOverview('local');
+      }
+      onNodesChanged();
+      await refreshFleet();
+    } else {
+      onToast(isVi ? 'Không thể gỡ máy chủ này' : 'Failed to remove VM', 'err');
+    }
   };
 
   const handleBroadcast = async (e: React.FormEvent) => {

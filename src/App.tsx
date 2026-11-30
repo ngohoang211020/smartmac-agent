@@ -404,7 +404,7 @@ export default function App() {
     }
     return {
       infra: true,
-      ops: true,
+      ops: false,
       local: false,
       tools: false,
       quickActions: false,
@@ -422,7 +422,10 @@ export default function App() {
   const [history, setHistory] = useState<Array<{ time: string; cpu: number; ram: number; rx: number; tx: number }>>([]);
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const [agentOpen, setAgentOpen] = useState<boolean>(false);
-  const [bannerVisible, setBannerVisible] = useState<boolean>(true);
+  const [bannerVisible, setBannerVisible] = useState<boolean>(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(
+    () => localStorage.getItem('smartmac_onboarding_dismissed') === '1'
+  );
   const [globalSearch, setGlobalSearch] = useState('');
   const [installModalOpen, setInstallModalOpen] = useState(false);
 
@@ -702,14 +705,22 @@ export default function App() {
           </div>
 
           <div className={`${sidebarCollapsed ? 'p-2 space-y-2' : 'p-3 space-y-2.5'}`}>
-            {/* GROUP 1: INFRASTRUCTURE & DOCKER */}
+            {/* GROUP 1: CORE VM & DOCKER (Primary Focus) */}
             <SidebarDropdownGroup
               collapsed={sidebarCollapsed}
               open={openMenuGroups.infra}
               onToggle={() => toggleMenuGroup('infra')}
-              title={lang === 'vi' ? 'Hạ tầng & Docker' : 'Infrastructure'}
-              hasActive={['overview', 'docker', 'uptime', 'cluster'].includes(activeTab)}
+              title={lang === 'vi' ? 'Cụm VM & Hạ tầng' : 'VM Fleet & Infra'}
+              hasActive={['cluster', 'overview', 'docker', 'uptime'].includes(activeTab)}
             >
+              <CleanNavItem
+                collapsed={sidebarCollapsed}
+                active={activeTab === 'cluster'}
+                onClick={() => setActiveTab('cluster')}
+                icon={<Globe className="w-4 h-4" />}
+                label={t.clusterOrchestrator}
+                badge={clusterNodes.length > 0 ? String(clusterNodes.length) : 'START'}
+              />
               <CleanNavItem
                 collapsed={sidebarCollapsed}
                 active={activeTab === 'overview'}
@@ -733,14 +744,6 @@ export default function App() {
                 icon={<CheckCircle2 className="w-4 h-4" />}
                 label={t.uptimeMonitor}
                 badge="SSL"
-              />
-              <CleanNavItem
-                collapsed={sidebarCollapsed}
-                active={activeTab === 'cluster'}
-                onClick={() => setActiveTab('cluster')}
-                icon={<Globe className="w-4 h-4" />}
-                label={t.clusterOrchestrator}
-                badge={clusterNodes.length > 0 ? String(clusterNodes.length) : undefined}
               />
             </SidebarDropdownGroup>
 
@@ -1698,6 +1701,107 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* FIRST-TIME USER ONBOARDING CARD (auto-hides once first VM is connected or dismissed) */}
+            {clusterNodes.length === 0 && !onboardingDismissed && activeTab !== 'cluster' && (
+              <div className="bg-white rounded-2xl border-2 border-orange-200 p-5 shadow-sm space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#F26522]">
+                      {lang === 'vi' ? 'BẮT ĐẦU NHANH TRONG 30 GIÂY' : 'QUICK START — 30 SECONDS'}
+                    </div>
+                    <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+                      {lang === 'vi'
+                        ? 'Kết nối máy chủ VM đầu tiên vào Cloud Master của bạn'
+                        : 'Connect your first VM to your Cloud Master'}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'vi'
+                        ? 'Không cần mở port, không cần IP public — chỉ cần dán 1 dòng lệnh Docker trên bất kỳ Linux VPS/VM nào.'
+                        : 'Zero open ports, zero firewall config — paste 1 Docker command on any Linux VPS/VM.'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setOnboardingDismissed(true);
+                      localStorage.setItem('smartmac_onboarding_dismissed', '1');
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    title={lang === 'vi' ? 'Ẩn hướng dẫn' : 'Dismiss'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-slate-900">
+                          {lang === 'vi' ? '1. Bảo vệ Cloud Master' : '1. Lock Cloud Master'}
+                        </span>
+                        {secStatus.pinEnabled && (
+                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                            ✓ OK
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {lang === 'vi'
+                          ? 'Đặt mã Admin PIN để khóa toàn bộ trang quản trị.'
+                          : 'Set an Admin PIN to secure your dashboard.'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('security')}
+                      className="w-full py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold cursor-pointer"
+                    >
+                      {secStatus.pinEnabled
+                        ? lang === 'vi' ? 'Xem Bảo mật' : 'View Security'
+                        : lang === 'vi' ? 'Đặt Admin PIN →' : 'Set Admin PIN →'}
+                    </button>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-orange-50/70 border border-orange-200 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="font-extrabold text-[#F26522]">
+                        {lang === 'vi' ? '2. Thêm VM đầu tiên (1 dòng)' : '2. Add First VM (1-Line)'}
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        {lang === 'vi'
+                          ? 'Lấy lệnh Auto-Join dán vào VPS/VM — tự xuất hiện sau 5 giây.'
+                          : 'Copy the Auto-Join command into any VPS/VM — joins in 5s.'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('cluster')}
+                      className="w-full py-1.5 rounded-lg bg-[#F26522] hover:bg-orange-600 text-white font-extrabold shadow-xs cursor-pointer"
+                    >
+                      {lang === 'vi' ? '+ Kết nối VM ngay →' : '+ Connect First VM →'}
+                    </button>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="font-extrabold text-slate-900">
+                        {lang === 'vi' ? '3. Điều khiển toàn bộ cụm' : '3. Manage Everything'}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {lang === 'vi'
+                          ? 'Chuyển đổi giữa các VM ngay trên thanh đầu trang để xem Docker, Logs, File & AI.'
+                          : 'Switch between VMs from the top bar for Docker, Logs, Files & AI.'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('docker')}
+                      className="w-full py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold cursor-pointer"
+                    >
+                      {lang === 'vi' ? 'Mở Docker & Logs →' : 'Open Docker & Logs →'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Page Title + Breadcrumb + Action Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-4">

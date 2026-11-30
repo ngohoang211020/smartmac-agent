@@ -66,6 +66,46 @@ export function ClusterFleetPage({
   const [broadcastCmd, setBroadcastCmd] = useState('uptime && free -h && df -h /');
   const [broadcastResults, setBroadcastResults] = useState<any[]>([]);
   const [broadcasting, setBroadcasting] = useState(false);
+  const [updatingAll, setUpdatingAll] = useState(false);
+  const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
+
+  const handleUpdateSingleNode = async (node: FleetNode) => {
+    setUpdatingNodeId(node.nodeId);
+    try {
+      const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(node.nodeId)}/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false }),
+      });
+      const data = await res.json();
+      onToast(`${node.name}: ${data.output || (data.ok ? 'Updated!' : 'Update failed')}`, data.ok ? 'ok' : 'err');
+      setTimeout(() => refreshFleet(), 6000);
+    } finally {
+      setUpdatingNodeId(null);
+    }
+  };
+
+  const handleUpdateAllNodes = async () => {
+    setUpdatingAll(true);
+    try {
+      const res = await fetch('/api/cluster/update-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false }),
+      });
+      const data = await res.json();
+      const okCount = (data.results || []).filter((r: any) => r.ok).length;
+      onToast(
+        isVi
+          ? `Đã gửi lệnh tự động cập nhật tới ${okCount}/${data.count || 0} VM (tự kết nối lại sau ~5s)`
+          : `Triggered auto-update on ${okCount}/${data.count || 0} VM(s) (reconnecting in ~5s)`,
+        okCount > 0 ? 'ok' : 'err'
+      );
+      setTimeout(() => refreshFleet(), 7000);
+    } finally {
+      setUpdatingAll(false);
+    }
+  };
 
   const refreshFleet = async () => {
     setLoadingFleet(true);
@@ -272,14 +312,35 @@ export function ClusterFleetPage({
           </button>
         </div>
 
-        <button
-          onClick={refreshFleet}
-          disabled={loadingFleet}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingFleet ? 'animate-spin' : ''}`} />
-          <span>{isVi ? 'Quét Lại Cụm' : 'Refresh Fleet'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {fleet.some((n) => n.nodeId.startsWith('hub-') && n.online) && (
+            <button
+              onClick={handleUpdateAllNodes}
+              disabled={updatingAll}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+              title={
+                isVi
+                  ? 'Tự động pull image mới nhất & khởi động lại các VM có bản mới (không cần SSH)'
+                  : 'Pull latest Docker image & swap all online VMs with newer builds (zero SSH)'
+              }
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
+              <span>
+                {updatingAll
+                  ? isVi ? 'Đang cập nhật cụm...' : 'Updating Fleet...'
+                  : isVi ? 'Cập nhật Tất Cả VM' : 'Update All VMs'}
+              </span>
+            </button>
+          )}
+          <button
+            onClick={refreshFleet}
+            disabled={loadingFleet}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingFleet ? 'animate-spin' : ''}`} />
+            <span>{isVi ? 'Quét Lại Cụm' : 'Refresh Fleet'}</span>
+          </button>
+        </div>
       </div>
 
       {/* SUB-TAB 1: VM FLEET GRID (Clean, Zero Docker Table Clutter) */}
@@ -389,6 +450,20 @@ export function ClusterFleetPage({
                   >
                     <Terminal className="w-3.5 h-3.5" />
                   </button>
+                  {node.nodeId.startsWith('hub-') && node.online && (
+                    <button
+                      onClick={() => handleUpdateSingleNode(node)}
+                      disabled={updatingNodeId === node.nodeId}
+                      className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 cursor-pointer disabled:opacity-50"
+                      title={
+                        isVi
+                          ? 'Pull bản SmartMac Agent mới nhất cho VM này (tự khởi động lại trong 5s)'
+                          : 'Pull latest SmartMac Agent image on this VM (auto-restarts in 5s)'
+                      }
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${updatingNodeId === node.nodeId ? 'animate-spin' : ''}`} />
+                    </button>
+                  )}
                   <button
                     onClick={() => handleDeleteNode(node)}
                     className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"

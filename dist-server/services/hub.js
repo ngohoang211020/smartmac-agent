@@ -2,8 +2,11 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { listLocalDockerContainers, runLocalDockerAction, execLocalNodeCommand, invalidateDockerCache, } from './cluster.js';
 import { getSystemSnapshot, FRIENDLY_HOSTNAME } from './system.js';
+const execFileAsync = promisify(execFile);
 const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
 const HUB_TOKEN_PATH = path.join(DATA_DIR, '.local-hub-token.json');
 export const DEFAULT_HUB_URL = process.env.SMARTMAC_HUB_URL || 'https://smartmac-alert-relay.hoanggg2110.workers.dev';
@@ -138,6 +141,61 @@ export async function proxyHubHttpRequest(nodeId, method, originalUrl, reqBody) 
         };
     }
 }
+export async function triggerLocalAgentSelfUpdate(force = false) {
+    const hubToken = (process.env.SMARTMAC_HUB_TOKEN || '').trim();
+    const nodeName = (process.env.SMARTMAC_NODE_NAME || FRIENDLY_HOSTNAME || os.hostname()).trim();
+    const image = (process.env.SMARTMAC_IMAGE || '211020/smartmac-agent:latest').trim();
+    const containerName = (process.env.SMARTMAC_CONTAINER_NAME || 'smartmac-agent').trim();
+    if (!hubToken) {
+        return { ok: false, updated: false, output: 'Self-update is only supported in Reverse Agent Docker mode.' };
+    }
+    try {
+        await execFileAsync('docker', ['pull', image], { timeout: 120000 });
+        const [currentRes, latestRes] = await Promise.all([
+            execFileAsync('docker', ['inspect', '--format', '{{.Image}}', containerName], { timeout: 8000 }).catch(() => ({ stdout: '' })),
+            execFileAsync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { timeout: 8000 }).catch(() => ({ stdout: '' })),
+        ]);
+        const currentDigest = (currentRes.stdout || '').trim();
+        const latestDigest = (latestRes.stdout || '').trim();
+        if (!force && currentDigest && latestDigest && currentDigest === latestDigest) {
+            return { ok: true, updated: false, output: `Already on latest image (${latestDigest.slice(0, 19)}).` };
+        }
+        // Spawn an ephemeral helper container to swap smartmac-agent cleanly without killing itself mid-way
+        const swapScript = 'sleep 2 && docker rm -f "$TARGET_NAME" >/dev/null 2>&1 || true; ' +
+            'docker run -d --name "$TARGET_NAME" --restart unless-stopped ' +
+            '-v /var/run/docker.sock:/var/run/docker.sock ' +
+            '-e SMARTMAC_HUB_TOKEN="$TARGET_TOKEN" ' +
+            '-e SMARTMAC_NODE_NAME="$TARGET_NODE_NAME" ' +
+            '"$TARGET_IMAGE"';
+        await execFileAsync('docker', [
+            'run',
+            '--rm',
+            '-d',
+            '-v',
+            '/var/run/docker.sock:/var/run/docker.sock',
+            '-e',
+            `TARGET_NAME=${containerName}`,
+            '-e',
+            `TARGET_TOKEN=${hubToken}`,
+            '-e',
+            `TARGET_NODE_NAME=${nodeName}`,
+            '-e',
+            `TARGET_IMAGE=${image}`,
+            image,
+            'sh',
+            '-c',
+            swapScript,
+        ], { timeout: 15000 });
+        return {
+            ok: true,
+            updated: true,
+            output: `New image detected! Swapping "${containerName}" to latest — agent will reconnect in ~5 seconds.`,
+        };
+    }
+    catch (err) {
+        return { ok: false, updated: false, output: err?.stderr || err?.message || 'Self-update failed' };
+    }
+}
 let agentLoopStarted = false;
 /**
  * Reverse-Connection Agent Mode:
@@ -252,9 +310,15 @@ export function startHubAgentLoopIfConfigured() {
                 }
                 else {
                     const cmdStr = String(cmd.command || '');
-                    result = await execLocalNodeCommand(cmdStr);
-                    if (/\bdocker\s+(rmi|image\s+prune|rm|stop|start|restart)\b/i.test(cmdStr)) {
-                        shouldSyncDockerNow = true;
+                    if (cmdStr === '__SMARTMAC_SELF_UPDATE__' || cmdStr === '__SMARTMAC_SELF_UPDATE_FORCE__') {
+                        const upd = await triggerLocalAgentSelfUpdate(cmdStr === '__SMARTMAC_SELF_UPDATE_FORCE__');
+                        result = { ok: upd.ok, output: upd.output };
+                    }
+                    else {
+                        result = await execLocalNodeCommand(cmdStr);
+                        if (/\bdocker\s+(rmi|image\s+prune|rm|stop|start|restart)\b/i.test(cmdStr)) {
+                            shouldSyncDockerNow = true;
+                        }
                     }
                 }
                 // Push updated Docker state to Hub BEFORE returning result so UI auto-syncs immediately!
@@ -309,4 +373,23 @@ export function startHubAgentLoopIfConfigured() {
         }
     };
     tick();
+    // Automatic background self-update every 30 minutes (enabled by default; disable with SMARTMAC_AUTO_UPDATE=false)
+    if (process.env.SMARTMAC_AUTO_UPDATE !== 'false') {
+        const checkAutoUpdate = async () => {
+            try {
+                const res = await triggerLocalAgentSelfUpdate(false);
+                if (res.updated) {
+                    console.log(`⬆️  SmartMac Auto-Update: ${res.output}`);
+                }
+            }
+            catch {
+                // retry next cycle
+            }
+        };
+        // First check after 10 minutes, then every 30 minutes
+        setTimeout(() => {
+            checkAutoUpdate();
+            setInterval(checkAutoUpdate, 30 * 60 * 1000);
+        }, 10 * 60 * 1000);
+    }
 }

@@ -870,6 +870,33 @@ app.post('/api/cluster/broadcast', async (req, res) => {
     const results = await broadcastCommandToNodes(Array.isArray(nodeIds) ? nodeIds : [], String(command || ''));
     res.json({ ok: true, results });
 });
+app.post('/api/cluster/nodes/:id/update', async (req, res) => {
+    const id = req.params.id;
+    const force = Boolean(req.body?.force);
+    recordAuditEvent('cluster', 'self_update_agent', id, 'ok');
+    if (!id.startsWith('hub-')) {
+        return res.status(400).json({ ok: false, output: '1-Click Auto-Update is supported for Auto-Join Hub VMs.' });
+    }
+    const result = await dispatchHubCommand(id, {
+        kind: 'exec',
+        command: force ? '__SMARTMAC_SELF_UPDATE_FORCE__' : '__SMARTMAC_SELF_UPDATE__',
+    });
+    res.json(result);
+});
+app.post('/api/cluster/update-all', async (req, res) => {
+    const force = Boolean(req.body?.force);
+    recordAuditEvent('cluster', 'self_update_all_agents', 'fleet', 'ok');
+    const hubNodes = await fetchHubNodes(true);
+    const onlineHubs = hubNodes.filter((h) => h.online);
+    const results = await Promise.all(onlineHubs.map(async (h) => {
+        const r = await dispatchHubCommand(h.nodeId, {
+            kind: 'exec',
+            command: force ? '__SMARTMAC_SELF_UPDATE_FORCE__' : '__SMARTMAC_SELF_UPDATE__',
+        });
+        return { nodeId: h.nodeId, name: h.name, ok: r.ok, output: r.output };
+    }));
+    res.json({ ok: true, count: results.length, results });
+});
 // --- AI AGENT CHAT ROUTE ---
 app.post('/api/agent/chat', async (req, res) => {
     try {

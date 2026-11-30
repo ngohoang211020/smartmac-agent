@@ -498,7 +498,7 @@ export function DockerAnalyticsPanel({
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5" />
-              <span>{isVi ? 'Tài nguyên (7 ngày)' : 'Resource Telemetry (7d)'}</span>
+              <span>{isVi ? 'Lịch sử CPU & RAM' : 'CPU & RAM History'}</span>
             </button>
             <button
               onClick={() => setMode('http')}
@@ -507,7 +507,7 @@ export function DockerAnalyticsPanel({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>{isVi ? 'HTTP, Latency & Uptime' : 'HTTP, Latency & Uptime'}</span>
+              <span>{isVi ? 'Lưu lượng HTTP & Lỗi' : 'HTTP Traffic & Errors'}</span>
             </button>
           </div>
 
@@ -780,16 +780,26 @@ export function DockerAnalyticsPanel({
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3 text-indigo-500" />
-                    <span>Latency P50 / P95 / P99</span>
+                    <span>{isVi ? 'Tốc độ phản hồi (P50 / P95 / P99)' : 'Response Latency (P50 / P95 / P99)'}</span>
                   </div>
                   <div className="text-base font-extrabold text-slate-900 mt-1.5 font-mono flex items-center gap-1.5 flex-wrap">
-                    <span className="text-emerald-600">{httpData.p50DurationMs}ms</span>
+                    <span className="text-emerald-600" title={isVi ? 'P50: 50% request nhanh hơn mức này (tốc độ thông thường)' : 'P50: Median latency'}>
+                      {httpData.p50DurationMs}ms
+                    </span>
                     <span className="text-slate-300">/</span>
-                    <span className="text-amber-500">{httpData.p95DurationMs}ms</span>
+                    <span className="text-amber-500" title={isVi ? 'P95: 95% request nhanh hơn mức này' : 'P95: 95th percentile'}>
+                      {httpData.p95DurationMs}ms
+                    </span>
                     <span className="text-slate-300">/</span>
-                    <span className="text-rose-500">{httpData.p99DurationMs}ms</span>
+                    <span className="text-rose-500" title={isVi ? 'P99: 1% request chậm nhất (điểm nghẽn)' : 'P99: Worst 1% tail latency'}>
+                      {httpData.p99DurationMs}ms
+                    </span>
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">Avg: {httpData.avgDurationMs}ms</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    {isVi
+                      ? `TB: ${httpData.avgDurationMs}ms • P50 thường, P99 chậm nhất`
+                      : `Avg: ${httpData.avgDurationMs}ms • P50 typical, P99 tail`}
+                  </div>
                 </div>
 
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200">

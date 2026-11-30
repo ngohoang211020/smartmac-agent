@@ -585,7 +585,7 @@ export function DockerComposePage({
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>{isVi ? 'Biểu đồ 7d & HTTP' : '7d Charts & HTTP'}</span>
+                <span>{isVi ? 'Phân tích & Lịch sử' : 'Analytics & History'}</span>
               </button>
               <button
                 onClick={() => setSubTab('images')}

@@ -1,29 +1,55 @@
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 const execFileAsync = promisify(execFile);
+export function isRunningInDocker() {
+    return fsSync.existsSync('/.dockerenv');
+}
+export function hasHostFsMounted() {
+    return fsSync.existsSync('/hostfs/etc') || fsSync.existsSync('/hostfs/home');
+}
 export function getBookmarks() {
     const home = os.homedir();
-    if (os.platform() === 'linux') {
-        return [
-            { label: 'Root (/)', path: '/', icon: 'HardDrive' },
-            { label: 'Home (~)', path: home, icon: 'Home' },
-            { label: '/app/data', path: process.env.SMARTMAC_DATA_DIR || '/app/data', icon: 'FolderGit2' },
-            { label: '/etc', path: '/etc', icon: 'Settings' },
-            { label: '/var/log', path: '/var/log', icon: 'FileText' },
-            { label: 'Workspace', path: process.cwd(), icon: 'FolderGit2' },
-        ];
+    const platform = os.platform();
+    const inDocker = isRunningInDocker();
+    const hostMounted = hasHostFsMounted();
+    const candidates = [];
+    if (platform === 'linux') {
+        if (hostMounted) {
+            // Real Host VM filesystem mounted at /hostfs
+            candidates.push({ label: 'VM Root (/)', path: '/hostfs', icon: 'HardDrive' }, { label: 'VM /home', path: '/hostfs/home', icon: 'Home' }, { label: 'Nginx (/etc/nginx)', path: '/hostfs/etc/nginx', icon: 'Globe' }, { label: 'VM /etc', path: '/hostfs/etc', icon: 'Settings' }, { label: 'Web (/var/www)', path: '/hostfs/var/www', icon: 'Globe' }, { label: 'Logs (/var/log)', path: '/hostfs/var/log', icon: 'FileText' }, { label: 'Apps (/opt)', path: '/hostfs/opt', icon: 'Grid' }, { label: 'SmartMac Data', path: process.env.SMARTMAC_DATA_DIR || '/app/data', icon: 'FolderGit2' });
+        }
+        else {
+            // Bare-metal Linux or Docker without /hostfs
+            candidates.push({ label: 'Root (/)', path: '/', icon: 'HardDrive' }, { label: 'Home (~)', path: home, icon: 'Home' }, { label: 'Nginx (/etc/nginx)', path: '/etc/nginx', icon: 'Globe' }, { label: '/etc', path: '/etc', icon: 'Settings' }, { label: 'Web (/var/www)', path: '/var/www', icon: 'Globe' }, { label: '/var/log', path: '/var/log', icon: 'FileText' }, { label: '/opt', path: '/opt', icon: 'Grid' }, { label: 'SmartMac Data', path: process.env.SMARTMAC_DATA_DIR || '/app/data', icon: 'FolderGit2' });
+        }
     }
-    return [
-        { label: 'Home', path: home, icon: 'Home' },
-        { label: 'Desktop', path: path.join(home, 'Desktop'), icon: 'Monitor' },
-        { label: 'Downloads', path: path.join(home, 'Downloads'), icon: 'Download' },
-        { label: 'Documents', path: path.join(home, 'Documents'), icon: 'FileText' },
-        { label: 'Applications', path: '/Applications', icon: 'Grid' },
-        { label: 'Workspace', path: process.cwd(), icon: 'FolderGit2' },
-    ];
+    else if (platform === 'darwin') {
+        candidates.push({ label: 'Home (~)', path: home, icon: 'Home' }, { label: 'Desktop', path: path.join(home, 'Desktop'), icon: 'Monitor' }, { label: 'Downloads', path: path.join(home, 'Downloads'), icon: 'Download' }, { label: 'Documents', path: path.join(home, 'Documents'), icon: 'FileText' }, { label: 'Applications', path: '/Applications', icon: 'Grid' }, { label: '/etc', path: '/etc', icon: 'Settings' }, { label: 'Workspace', path: process.cwd(), icon: 'FolderGit2' });
+    }
+    else if (platform === 'win32') {
+        candidates.push({ label: 'Home', path: home, icon: 'Home' }, { label: 'Desktop', path: path.join(home, 'Desktop'), icon: 'Monitor' }, { label: 'Downloads', path: path.join(home, 'Downloads'), icon: 'Download' }, { label: 'Documents', path: path.join(home, 'Documents'), icon: 'FileText' }, { label: 'C:\\', path: 'C:\\', icon: 'HardDrive' }, { label: 'Workspace', path: process.cwd(), icon: 'FolderGit2' });
+    }
+    // Only return folders that actually exist on this OS!
+    const bookmarks = candidates.filter((c) => {
+        try {
+            return fsSync.existsSync(c.path);
+        }
+        catch {
+            return false;
+        }
+    });
+    const defaultPath = hostMounted ? '/hostfs/home' : platform === 'linux' ? '/' : home;
+    return {
+        bookmarks,
+        platform,
+        inDocker,
+        hostMounted,
+        defaultPath: fsSync.existsSync(defaultPath) ? defaultPath : home,
+    };
 }
 export async function listDirectory(dirPath, showHidden = false) {
     const resolved = dirPath ? path.resolve(dirPath.replace(/^~/, os.homedir())) : os.homedir();

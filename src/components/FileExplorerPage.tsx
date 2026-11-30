@@ -69,6 +69,11 @@ export function FileExplorerPage({
 }) {
   const isVi = lang === 'vi';
   const [bookmarks, setBookmarks] = useState<Array<{ label: string; path: string }>>([]);
+  const [fsMeta, setFsMeta] = useState<{ platform: string; inDocker: boolean; hostMounted: boolean }>({
+    platform: '',
+    inDocker: false,
+    hostMounted: false,
+  });
   const [currentPath, setCurrentPath] = useState('');
   const [pathInput, setPathInput] = useState('');
   const [parentPath, setParentPath] = useState('');
@@ -125,9 +130,18 @@ export function FileExplorerPage({
   useEffect(() => {
     fetch('/api/files/bookmarks')
       .then((r) => r.json())
-      .then((d) => setBookmarks(d.bookmarks || []))
-      .catch(() => {});
-    loadDirectory(undefined, true);
+      .then((d) => {
+        setBookmarks(d.bookmarks || []);
+        setFsMeta({
+          platform: d.platform || '',
+          inDocker: Boolean(d.inDocker),
+          hostMounted: Boolean(d.hostMounted),
+        });
+        loadDirectory(d.defaultPath || undefined, true);
+      })
+      .catch(() => {
+        loadDirectory(undefined, true);
+      });
   }, []);
 
   const openFilePreview = async (entry: FileEntry) => {
@@ -389,6 +403,27 @@ export function FileExplorerPage({
         {/* Bookmarks Row */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {fsMeta.platform && (
+              <span
+                className={`px-2 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border ${
+                  fsMeta.hostMounted
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : fsMeta.inDocker
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                {fsMeta.hostMounted
+                  ? '🖥️ Linux Host VM'
+                  : fsMeta.inDocker
+                  ? '🐳 Container FS'
+                  : fsMeta.platform === 'darwin'
+                  ? '🍎 macOS'
+                  : fsMeta.platform === 'win32'
+                  ? '🪟 Windows'
+                  : `🐧 ${fsMeta.platform}`}
+              </span>
+            )}
             {bookmarks.map((b) => (
               <button
                 key={b.path}
@@ -454,6 +489,17 @@ export function FileExplorerPage({
             </button>
           </div>
         </div>
+
+        {/* Helpful hint when running inside Docker without -v /:/hostfs */}
+        {fsMeta.inDocker && !fsMeta.hostMounted && (
+          <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-center justify-between gap-2">
+            <span>
+              {isVi
+                ? '⚠️ Đang xem filesystem bên trong Container Alpine (nên không thấy /etc/nginx hay /home của VM). Hãy nâng cấp Agent / deploy bản mới (đã tự gắn -v /:/hostfs) để truy cập toàn bộ thư mục thật của máy chủ VM!'
+                : '⚠️ Viewing isolated Alpine container filesystem (host /etc/nginx and /home are not mounted). Upgrade container with -v /:/hostfs (included in latest CI/CD & Auto-Join) to browse the real VM host!'}
+            </span>
+          </div>
+        )}
 
         {/* Path Navigation + Filter Row */}
         <div className="flex flex-wrap items-center gap-2">

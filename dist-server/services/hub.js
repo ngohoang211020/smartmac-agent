@@ -164,6 +164,7 @@ export async function triggerLocalAgentSelfUpdate(force = false) {
         const swapScript = 'sleep 2 && docker rm -f "$TARGET_NAME" >/dev/null 2>&1 || true; ' +
             'docker run -d --name "$TARGET_NAME" --restart unless-stopped ' +
             '-v /var/run/docker.sock:/var/run/docker.sock ' +
+            '-v /:/hostfs ' +
             '-e SMARTMAC_HUB_TOKEN="$TARGET_TOKEN" ' +
             '-e SMARTMAC_NODE_NAME="$TARGET_NODE_NAME" ' +
             '"$TARGET_IMAGE"';

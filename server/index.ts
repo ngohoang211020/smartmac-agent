@@ -512,7 +512,7 @@ app.post('/api/processes/kill', async (req, res) => {
 
 // --- FILES & FOLDERS ROUTES ---
 app.get('/api/files/bookmarks', (_req, res) => {
-  res.json({ bookmarks: getBookmarks() });
+  res.json(getBookmarks());
 });
 
 app.get('/api/files/list', async (req, res) => {
@@ -1138,7 +1138,7 @@ function buildSelfUpdateShellCommand(force = false): string {
     'IMG="${SMARTMAC_IMAGE:-211020/smartmac-agent:latest}"',
     'NAME="${SMARTMAC_CONTAINER_NAME:-smartmac-agent}"',
     'NODE="${SMARTMAC_NODE_NAME:-$(docker info --format "{{.Name}}" 2>/dev/null)}"',
-    `nohup sh -c 'docker pull "$1" >/tmp/sm-update.log 2>&1 && if ${checkDiff}; then docker run --rm -d -v /var/run/docker.sock:/var/run/docker.sock -e T_NAME="$2" -e T_IMG="$1" -e T_TOK="$3" -e T_NODE="$4" "$1" sh -c "sleep 2 && docker rm -f \\"\\$T_NAME\\" >/dev/null 2>&1 || true; docker run -d --name \\"\\$T_NAME\\" --restart unless-stopped -v /var/run/docker.sock:/var/run/docker.sock -e SMARTMAC_HUB_TOKEN=\\"\\$T_TOK\\" -e SMARTMAC_NODE_NAME=\\"\\$T_NODE\\" \\"\\$T_IMG\\"" >>/tmp/sm-update.log 2>&1; fi' _ "$IMG" "$NAME" "$SMARTMAC_HUB_TOKEN" "$NODE" >/dev/null 2>&1 &`,
+    `nohup sh -c 'docker pull "$1" >/tmp/sm-update.log 2>&1 && if ${checkDiff}; then docker run --rm -d -v /var/run/docker.sock:/var/run/docker.sock -e T_NAME="$2" -e T_IMG="$1" -e T_TOK="$3" -e T_NODE="$4" "$1" sh -c "sleep 2 && docker rm -f \\"\\$T_NAME\\" >/dev/null 2>&1 || true; docker run -d --name \\"\\$T_NAME\\" --restart unless-stopped -v /var/run/docker.sock:/var/run/docker.sock -v /:/hostfs -e SMARTMAC_HUB_TOKEN=\\"\\$T_TOK\\" -e SMARTMAC_NODE_NAME=\\"\\$T_NODE\\" \\"\\$T_IMG\\"" >>/tmp/sm-update.log 2>&1; fi' _ "$IMG" "$NAME" "$SMARTMAC_HUB_TOKEN" "$NODE" >/dev/null 2>&1 &`,
     'echo "Upgrade started in background (pulling $IMG & swapping $NAME if newer — ~15s)"',
   ].join('; ');
 }

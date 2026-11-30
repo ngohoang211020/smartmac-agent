@@ -139,6 +139,7 @@ jobs:
               -e SMARTMAC_NODE_NAME="$(hostname)" \
               -v smartmac_master_data:/app/data \
               -v /var/run/docker.sock:/var/run/docker.sock \
+              -v /:/hostfs \
               "$IMG"
 
             sleep 3

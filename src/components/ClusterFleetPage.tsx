@@ -210,7 +210,7 @@ export function ClusterFleetPage({
     ? ` \\\n  -e SMARTMAC_NODE_NAME="${autoJoinName.trim()}"`
     : ` \\\n  -e SMARTMAC_NODE_NAME="$(hostname)"`;
   const imgRef = dockerHubImage.trim() || '211020/smartmac-agent:latest';
-  const autoJoinDockerCmd = `docker rm -f smartmac-agent 2>/dev/null; docker pull ${imgRef} && docker run -d --name smartmac-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -e SMARTMAC_HUB_TOKEN="${hubToken || 'loading-token...'}"${nameFlag} \\\n  ${imgRef}`;
+  const autoJoinDockerCmd = `docker rm -f smartmac-agent 2>/dev/null; docker pull ${imgRef} && docker run -d --name smartmac-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v /:/hostfs \\\n  -e SMARTMAC_HUB_TOKEN="${hubToken || 'loading-token...'}"${nameFlag} \\\n  ${imgRef}`;
   const dockerHubRunCmd = `docker run -d --name smartmac-agent --restart unless-stopped \\\n  -p 4000:4000 \\\n  -e SMARTMAC_NODE_SECRET="${activeSecretPreview}" \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v smartmac_data:/app/data \\\n  ${dockerHubImage.trim() || '211020/smartmac-agent:latest'}`;
   const sourceCloneCmd = `git clone https://github.com/ngohoang211020/smartmac-agent.git && cd smartmac-agent && SMARTMAC_NODE_SECRET="${activeSecretPreview}" docker compose up -d`;
   const vmDockerDeployCmd = deployMethod === 'dockerhub' ? dockerHubRunCmd : sourceCloneCmd;

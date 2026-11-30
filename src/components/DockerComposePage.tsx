@@ -558,49 +558,49 @@ export function DockerComposePage({
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {/* 3 Clear Sub-Tabs */}
-            <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-bold">
+            {/* 4 Clear Sub-Tabs (wraps cleanly on mobile phones) */}
+            <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-xs font-bold max-w-full">
               <button
                 onClick={() => setSubTab('containers')}
-                className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
                   subTab === 'containers' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Box className="w-3.5 h-3.5" />
+                <Box className="w-3.5 h-3.5 shrink-0" />
                 <span>{isVi ? `Containers (${containers.length})` : `Containers (${containers.length})`}</span>
               </button>
               <button
                 onClick={() => setSubTab('metrics')}
-                className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
                   subTab === 'metrics' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Activity className="w-3.5 h-3.5" />
+                <Activity className="w-3.5 h-3.5 shrink-0" />
                 <span>{isVi ? `Live Metrics (${stats.running})` : `Live Metrics (${stats.running})`}</span>
               </button>
               <button
                 onClick={() => setSubTab('analytics')}
-                className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
                   subTab === 'analytics' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <BarChart3 className="w-3.5 h-3.5" />
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
                 <span>{isVi ? 'Phân tích & Lịch sử' : 'Analytics & History'}</span>
               </button>
               <button
                 onClick={() => setSubTab('images')}
-                className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
                   subTab === 'images' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-3.5 h-3.5 shrink-0" />
                 <span>{isVi ? `Images (${images.length})` : `Images (${images.length})`}</span>
               </button>
             </div>
 
             {subTab === 'containers' && (
               <>
-                <div className="flex rounded-lg bg-slate-100 p-1 text-[11px] font-semibold">
+                <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-[11px] font-semibold max-w-full">
                   {(
                     [
                       { id: 'network', label: isVi ? 'Nhóm theo Network' : 'By Network' },
@@ -1223,8 +1223,8 @@ export function DockerComposePage({
 
       {/* ================= DOZZLE-STYLE LOG EXPLORER MODAL (CONTAINER SWITCHER + SYNTAX COLORS) ================= */}
       {logTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-[#0B1120] text-slate-100 rounded-2xl border border-slate-700 shadow-2xl max-w-6xl w-full overflow-hidden flex flex-col h-[88vh]">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-3">
+          <div className="bg-[#0B1120] text-slate-100 rounded-xl sm:rounded-2xl border border-slate-700 shadow-2xl max-w-6xl w-full overflow-hidden flex flex-col h-[94vh] sm:h-[88vh]">
             {/* Modal Header with Live Container CPU/MEM Pills */}
             <div className="px-4 py-3 bg-[#111827] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold">

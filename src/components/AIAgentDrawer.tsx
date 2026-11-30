@@ -436,8 +436,8 @@ export function AIAgentDrawer({
 
   return (
     <aside
-      style={{ width: drawerWidth }}
-      className="relative max-w-[95vw] bg-white border-l border-slate-200 flex flex-col h-[calc(100vh-4rem)] shrink-0 shadow-2xl z-30"
+      style={{ width: typeof window !== 'undefined' && window.innerWidth < 640 ? '100%' : drawerWidth }}
+      className="fixed inset-0 sm:static sm:inset-auto sm:relative max-w-full bg-white border-l border-slate-200 flex flex-col h-screen sm:h-[calc(100vh-4rem)] shrink-0 shadow-2xl z-50 sm:z-30"
     >
       {/* Draggable Left-Edge Resize Handle */}
       <div

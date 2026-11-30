@@ -640,7 +640,7 @@ export default function App() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex">
+    <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex overflow-x-hidden">
       {/* MOBILE DRAWER BACKDROP */}
       {mobileNavOpen && (
         <div
@@ -692,8 +692,15 @@ export default function App() {
               </div>
             )}
             <button
+              onClick={() => setMobileNavOpen(false)}
+              className="md:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              aria-label="Close navigation menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <button
               onClick={() => setSidebarCollapsed((c) => !c)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              className="hidden md:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
               title={
                 sidebarCollapsed
                   ? lang === 'vi' ? 'Mở rộng Sidebar' : 'Expand Sidebar'
@@ -755,14 +762,17 @@ export default function App() {
               title={lang === 'vi' ? 'Kết nối & Bảo mật' : 'Shell & Security'}
               hasActive={['terminal', 'vps', 'remote', 'alerts', 'security'].includes(activeTab)}
             >
-              <CleanNavItem
-                collapsed={sidebarCollapsed}
-                active={activeTab === 'terminal'}
-                onClick={() => setActiveTab('terminal')}
-                icon={<Terminal className="w-4 h-4" />}
-                label={t.webTerminal}
-                badge="LIVE"
-              />
+              {/* Hide desktop-only Terminal on tiny mobile screens */}
+              <div className="hidden md:block">
+                <CleanNavItem
+                  collapsed={sidebarCollapsed}
+                  active={activeTab === 'terminal'}
+                  onClick={() => setActiveTab('terminal')}
+                  icon={<Terminal className="w-4 h-4" />}
+                  label={t.webTerminal}
+                  badge="LIVE"
+                />
+              </div>
               <CleanNavItem
                 collapsed={sidebarCollapsed}
                 active={activeTab === 'vps'}
@@ -843,13 +853,16 @@ export default function App() {
                 label={t.userGuide}
                 badge="DOCS"
               />
-              <CleanNavItem
-                collapsed={sidebarCollapsed}
-                active={activeTab === 'media'}
-                onClick={() => setActiveTab('media')}
-                icon={<Camera className="w-4 h-4" />}
-                label={t.mediaStudio}
-              />
+              {/* Hide desktop-only Media Studio on mobile */}
+              <div className="hidden md:block">
+                <CleanNavItem
+                  collapsed={sidebarCollapsed}
+                  active={activeTab === 'media'}
+                  onClick={() => setActiveTab('media')}
+                  icon={<Camera className="w-4 h-4" />}
+                  label={t.mediaStudio}
+                />
+              </div>
               <CleanNavItem
                 collapsed={sidebarCollapsed}
                 active={activeTab === 'social'}
@@ -988,14 +1001,14 @@ export default function App() {
             {/* Mobile Hamburger + Mini Brand */}
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              className="md:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex md:hidden items-center gap-1.5 min-w-0">
               <img src="/logo.svg" alt="SmartMac" className="w-6 h-6 rounded-md shrink-0" />
-              <span className="text-base font-extrabold tracking-tight text-slate-900 truncate">
+              <span className="text-[15px] sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
                 Smart<span className="text-[#F26522]">Mac</span>
               </span>
             </div>
@@ -1036,7 +1049,7 @@ export default function App() {
           </div>
 
           {/* Right Header Icons, ENG/VI Switcher & Avatar */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {snapshot && (
               <div className="hidden xl:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs mr-1">
                 <span className="text-slate-500">
@@ -1096,35 +1109,37 @@ export default function App() {
             </select>
 
             {/* ENG / VIETNAMESE Language Switcher Pill */}
-            <div className="flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold">
+            <div className="flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[11px] sm:text-xs font-bold">
               <button
                 onClick={() => handleSetLang('en')}
-                className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 cursor-pointer ${
+                className={`px-1.5 sm:px-2.5 py-1 rounded-md transition flex items-center gap-1 cursor-pointer ${
                   lang === 'en'
                     ? 'bg-white text-[#F26522] shadow-2xs'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                <span>🇺🇸</span>
-                <span>ENG</span>
+                <span className="hidden sm:inline">🇺🇸</span>
+                <span className="sm:hidden">EN</span>
+                <span className="hidden sm:inline">ENG</span>
               </button>
               <button
                 onClick={() => handleSetLang('vi')}
-                className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 cursor-pointer ${
+                className={`px-1.5 sm:px-2.5 py-1 rounded-md transition flex items-center gap-1 cursor-pointer ${
                   lang === 'vi'
                     ? 'bg-white text-[#F26522] shadow-2xs'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                <span>🇻🇳</span>
-                <span>VIE</span>
+                <span className="hidden sm:inline">🇻🇳</span>
+                <span className="sm:hidden">VI</span>
+                <span className="hidden sm:inline">VIE</span>
               </button>
             </div>
 
             {/* Security Shield / Admin PIN Lock Icon */}
             <button
               onClick={() => setActiveTab('security')}
-              className={`p-2 rounded-lg border transition cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+              className={`hidden sm:flex p-2 rounded-lg border transition cursor-pointer items-center gap-1.5 text-xs font-bold ${
                 secStatus.pinEnabled
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                   : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -1144,7 +1159,7 @@ export default function App() {
             {/* App-Only Light / Dark Background Toggle Icon */}
             <button
               onClick={toggleAppTheme}
-              className="p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition cursor-pointer flex items-center gap-1.5"
+              className="p-1.5 sm:p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition cursor-pointer flex items-center gap-1.5"
               title={
                 appTheme === 'dark'
                   ? 'Switch App Background to White (Light Mode)'
@@ -1160,7 +1175,7 @@ export default function App() {
 
             <button
               onClick={() => setActiveTab('social')}
-              className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+              className="hidden sm:flex relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition cursor-pointer"
               title="Gmail OAuth2"
             >
               <Mail className="w-4 h-4" />
@@ -1177,7 +1192,7 @@ export default function App() {
                   setBellOpen(next);
                   if (next) syncUnreadGmail3Days(false);
                 }}
-                className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                className="relative p-1.5 sm:p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition cursor-pointer"
                 title={
                   lang === 'vi'
                     ? 'Thông báo Gmail chưa đọc (3 ngày gần nhất)'
@@ -1195,7 +1210,7 @@ export default function App() {
               </button>
 
               {bellOpen && (
-                <div className="absolute right-0 mt-2 w-96 rounded-2xl bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden">
+                <div className="absolute right-0 mt-2 w-[min(24rem,calc(100vw-1.5rem))] rounded-2xl bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden">
                   {/* Dropdown Header */}
                   <div className="p-3.5 bg-[#1B2537] text-white flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -1328,17 +1343,18 @@ export default function App() {
 
             <button
               onClick={() => setAgentOpen(!agentOpen)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition border cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition border cursor-pointer ${
                 agentOpen
                   ? 'bg-[#F26522] text-white border-[#F26522] shadow-sm'
                   : 'bg-orange-50 text-[#F26522] border-orange-200 hover:bg-orange-100'
               }`}
             >
               <Bot className="w-4 h-4" />
-              <span>{t.aiAgentBtn}</span>
+              <span className="hidden sm:inline">{t.aiAgentBtn}</span>
+              <span className="sm:hidden">AI</span>
             </button>
 
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-slate-800 to-slate-600 text-white flex items-center justify-center font-bold text-xs shadow-sm ml-1">
+            <div className="hidden sm:flex w-8 h-8 rounded-full bg-gradient-to-tr from-slate-800 to-slate-600 text-white items-center justify-center font-bold text-xs shadow-sm ml-1">
               HN
             </div>
           </div>
@@ -1347,7 +1363,7 @@ export default function App() {
         {/* Toast Notification */}
         {toast && (
           <div
-            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs font-semibold shadow-xl border ${
+            className={`fixed bottom-20 md:bottom-5 right-3 sm:right-5 z-50 max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs font-semibold shadow-xl border ${
               toast.type === 'ok'
                 ? 'bg-white text-emerald-700 border-emerald-200'
                 : 'bg-white text-rose-700 border-rose-200'
@@ -1504,7 +1520,7 @@ export default function App() {
                   </button>
 
                   {vmMenuOpen && (
-                    <div className="absolute left-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden text-slate-800">
+                    <div className="fixed left-3 right-3 sm:absolute sm:left-0 sm:right-auto mt-2 sm:w-80 rounded-2xl bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden text-slate-800">
                       <div className="p-2.5 border-b border-slate-100 bg-slate-50">
                         <div className="relative">
                           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1646,7 +1662,7 @@ export default function App() {
                 )}
                 <button
                   onClick={() => setActiveTab('terminal')}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1 transition ${
+                  className={`hidden md:flex px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer items-center gap-1 transition ${
                     activeNodeId === 'local'
                       ? 'bg-slate-900 hover:bg-slate-800 text-white'
                       : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
@@ -1657,7 +1673,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setActiveTab('docker')}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1 transition ${
+                  className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer items-center gap-1 transition ${
                     activeNodeId === 'local'
                       ? 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                       : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
@@ -1816,10 +1832,10 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5">
+              <div className="hidden sm:flex items-center gap-2.5">
                 <button
                   onClick={() => setInstallModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
+                  className="hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
                 >
                   <Terminal className="w-3.5 h-3.5 text-[#F26522]" />
                   <span>{t.oneCmdBtn}</span>
@@ -1831,7 +1847,7 @@ export default function App() {
                   <Sparkles className="w-3.5 h-3.5 text-[#F26522]" />
                   <span>{t.askAiAssistant}</span>
                 </button>
-                <div className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-600 shadow-2xs">
+                <div className="hidden lg:flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-600 shadow-2xs">
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
                   <span>{todayStr}</span>
                 </div>
@@ -1945,14 +1961,14 @@ export default function App() {
           )}
         </div>
 
-        {/* MOBILE BOTTOM NAVIGATION BAR (Thumb-friendly native app feel on iPhone / Android) */}
+        {/* MOBILE BOTTOM NAVIGATION BAR — Focused on Mobile Monitoring (VMs, Overview, Docker, Uptime, More — hides desktop-only Terminal) */}
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           {(
             [
+              { id: 'cluster', icon: Globe, label: lang === 'vi' ? 'Cụm VM' : 'VMs' },
               { id: 'overview', icon: Activity, label: lang === 'vi' ? 'Tổng quan' : 'Overview' },
               { id: 'docker', icon: Box, label: 'Docker' },
-              { id: 'terminal', icon: Terminal, label: 'Terminal' },
-              { id: 'cluster', icon: Globe, label: lang === 'vi' ? 'Cụm VM' : 'VMs' },
+              { id: 'uptime', icon: CheckCircle2, label: 'Uptime' },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -1961,7 +1977,7 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
                   isActive ? 'text-[#F26522] bg-orange-50' : 'text-slate-500'
                 }`}
               >
@@ -1972,7 +1988,7 @@ export default function App() {
           })}
           <button
             onClick={() => setMobileNavOpen(true)}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+            className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer ${
               mobileNavOpen ? 'text-[#F26522] bg-orange-50' : 'text-slate-500'
             }`}
           >

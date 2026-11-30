@@ -16,6 +16,7 @@ import { getRemoteAccessStatus, startCloudflareTunnel, stopCloudflareTunnel, ins
 import { loadAlertConfig, saveAlertConfig, getAlertHistory, sendTestAlertEmail, evaluateAlertRules, startAlertMonitorLoop, } from './services/alerts.js';
 import { getOrCreateHubToken, regenerateHubToken, fetchHubNodes, deleteHubNode, dispatchHubCommand, proxyHubHttpRequest, startHubAgentLoopIfConfigured, DEFAULT_HUB_URL, } from './services/hub.js';
 import { listUptimeMonitors, saveUptimeMonitor, togglePauseUptimeMonitor, deleteUptimeMonitor, checkSingleMonitor, startUptimeMonitorLoop, } from './services/uptime.js';
+import { startDockerMetricsRecorder, getContainerMetricsHistory, getDockerMetricsSummary, analyzeContainerHttpLogs, } from './services/dockerAnalytics.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
 import { processAgentMessage } from './services/agent.js';
@@ -682,6 +683,45 @@ app.get('/api/media/file/:name', (req, res) => {
         return res.status(404).end();
     }
     res.sendFile(fullPath);
+});
+// --- 7-DAY DOCKER METRICS & HTTP ENDPOINT ANALYTICS (Transparently proxied via x-target-node!) ---
+startDockerMetricsRecorder();
+app.get('/api/docker/metrics/history', async (req, res) => {
+    try {
+        const container = String(req.query.container || '').trim();
+        const range = String(req.query.range || '24h').trim();
+        if (!container)
+            return res.status(400).json({ ok: false, error: 'Missing container query param' });
+        const data = await getContainerMetricsHistory(container, range);
+        res.json(data);
+    }
+    catch (err) {
+        res.status(500).json({ ok: false, error: err.message });
+    }
+});
+app.get('/api/docker/metrics/summary', async (req, res) => {
+    try {
+        const range = String(req.query.range || '24h').trim();
+        const data = await getDockerMetricsSummary(range);
+        res.json(data);
+    }
+    catch (err) {
+        res.status(500).json({ ok: false, error: err.message });
+    }
+});
+app.get('/api/docker/analytics/http', async (req, res) => {
+    try {
+        const containerId = String(req.query.container || '').trim();
+        const since = String(req.query.since || '24h').trim();
+        const tail = Number(req.query.tail) || 2000;
+        if (!containerId)
+            return res.status(400).json({ ok: false, error: 'Missing container query param' });
+        const data = await analyzeContainerHttpLogs(containerId, { since, tail });
+        res.json(data);
+    }
+    catch (err) {
+        res.status(500).json({ ok: false, error: err.message });
+    }
 });
 // --- AGENT NODE API ROUTES (called by Master Orchestrator on each VM) ---
 app.get('/api/node/telemetry', nodeSecretAuthGuard, async (_req, res) => {

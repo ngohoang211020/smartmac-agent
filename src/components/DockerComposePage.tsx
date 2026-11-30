@@ -21,9 +21,14 @@ import {
   Sparkles,
   CheckSquare,
   Filter,
+  BarChart3,
+  Network,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
 import { smartConfirm } from './ConfirmModal';
+import { DockerAnalyticsPanel } from './DockerAnalyticsPanel';
 
 interface DockerContainer {
   id: string;
@@ -95,10 +100,14 @@ export function DockerComposePage({
 }) {
   const isVi = lang === 'vi';
   const [selectedNode, setSelectedNode] = useState<string>(activeNodeId || 'local');
-  const [subTab, setSubTab] = useState<'containers' | 'metrics' | 'images'>('containers');
+  const [subTab, setSubTab] = useState<'containers' | 'metrics' | 'analytics' | 'images'>('containers');
+  const [groupBy, setGroupBy] = useState<'network' | 'compose' | 'flat'>('network');
   const [statusFilter, setStatusFilter] = useState<'all' | 'running' | 'stopped'>('all');
   const [imageFilter, setImageFilter] = useState<'all' | 'unused' | 'inuse'>('all');
   const [search, setSearch] = useState('');
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [containerPage, setContainerPage] = useState<number>(1);
+  const [imagePage, setImagePage] = useState<number>(1);
   const [loading, setLoading] = useState(false);
   const [available, setAvailable] = useState(true);
   const [containers, setContainers] = useState<DockerContainer[]>([]);
@@ -357,6 +366,42 @@ export function DockerComposePage({
     });
   }, [images, search, imageFilter]);
 
+  useEffect(() => {
+    setContainerPage(1);
+    setImagePage(1);
+  }, [search, statusFilter, imageFilter, groupBy, pageSize, selectedNode]);
+
+  const totalContainerPages = Math.max(1, Math.ceil(filteredContainers.length / pageSize));
+  const pagedContainers = useMemo(() => {
+    const start = (containerPage - 1) * pageSize;
+    return filteredContainers.slice(start, start + pageSize);
+  }, [filteredContainers, containerPage, pageSize]);
+
+  const groupedContainers = useMemo(() => {
+    if (groupBy === 'flat') {
+      return [{ key: 'all', label: isVi ? 'Tất cả Containers' : 'All Containers', items: pagedContainers }];
+    }
+    const map = new Map<string, DockerContainer[]>();
+    for (const c of pagedContainers) {
+      const groupKey =
+        groupBy === 'network'
+          ? (c.networks || 'bridge').split(',')[0].trim() || 'bridge'
+          : c.composeProject || (isVi ? 'Standalone (Không thuộc Compose)' : 'Standalone');
+      const arr = map.get(groupKey) || [];
+      arr.push(c);
+      map.set(groupKey, arr);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, items]) => ({ key, label: key, items }));
+  }, [pagedContainers, groupBy, isVi]);
+
+  const totalImagePages = Math.max(1, Math.ceil(filteredImages.length / pageSize));
+  const pagedImages = useMemo(() => {
+    const start = (imagePage - 1) * pageSize;
+    return filteredImages.slice(start, start + pageSize);
+  }, [filteredImages, imagePage, pageSize]);
+
   const filteredLogLines = useMemo(() => {
     const q = logQuery.trim().toLowerCase();
     return logLines.filter((line) => {
@@ -534,6 +579,15 @@ export function DockerComposePage({
                 <span>{isVi ? `Live Metrics (${stats.running})` : `Live Metrics (${stats.running})`}</span>
               </button>
               <button
+                onClick={() => setSubTab('analytics')}
+                className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
+                  subTab === 'analytics' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Biểu đồ 7d & HTTP' : '7d Charts & HTTP'}</span>
+              </button>
+              <button
                 onClick={() => setSubTab('images')}
                 className={`px-3 py-1.5 rounded-md cursor-pointer transition flex items-center gap-1.5 ${
                   subTab === 'images' ? 'bg-white text-[#F26522] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
@@ -545,7 +599,27 @@ export function DockerComposePage({
             </div>
 
             {subTab === 'containers' && (
-              <div className="flex rounded-lg bg-slate-100 p-1 text-[11px] font-semibold">
+              <>
+                <div className="flex rounded-lg bg-slate-100 p-1 text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: 'network', label: isVi ? 'Nhóm theo Network' : 'By Network' },
+                      { id: 'compose', label: isVi ? 'Nhóm Compose' : 'By Compose' },
+                      { id: 'flat', label: isVi ? 'Phẳng' : 'Flat' },
+                    ] as const
+                  ).map((g) => (
+                    <button
+                      key={g.id}
+                      onClick={() => setGroupBy(g.id)}
+                      className={`px-2.5 py-1 rounded cursor-pointer transition ${
+                        groupBy === g.id ? 'bg-[#1B2537] text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex rounded-lg bg-slate-100 p-1 text-[11px] font-semibold">
                 {(['all', 'running', 'stopped'] as const).map((st) => (
                   <button
                     key={st}
@@ -562,6 +636,7 @@ export function DockerComposePage({
                   </button>
                 ))}
               </div>
+              </>
             )}
 
             {subTab === 'images' && (
@@ -660,6 +735,9 @@ export function DockerComposePage({
               : 'Please start Docker Desktop locally or verify the docker service on your Linux VM.'}
           </p>
         </div>
+      ) : subTab === 'analytics' ? (
+        /* ================= 7-DAY METRICS CHARTS & HTTP ENDPOINT ANALYTICS ================= */
+        <DockerAnalyticsPanel lang={lang} containers={containers} />
       ) : subTab === 'metrics' ? (
         /* ================= DOZZLE-STYLE LIVE METRICS TABLE ================= */
         <div className="space-y-4">
@@ -879,7 +957,7 @@ export function DockerComposePage({
                     </td>
                   </tr>
                 ) : (
-                  filteredImages.map((img, i) => {
+                  pagedImages.map((img, i) => {
                     const checked = selectedImageIds.has(img.id);
                     return (
                       <tr
@@ -924,15 +1002,79 @@ export function DockerComposePage({
               </tbody>
             </table>
           </div>
+
+          {/* Images Pagination Bar */}
+          {filteredImages.length > 0 && (
+            <div className="bg-white px-4 py-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-500">
+                <span>
+                  {isVi
+                    ? `Hiển thị ${(imagePage - 1) * pageSize + 1}–${Math.min(imagePage * pageSize, filteredImages.length)} / ${filteredImages.length} images`
+                    : `Showing ${(imagePage - 1) * pageSize + 1}–${Math.min(imagePage * pageSize, filteredImages.length)} of ${filteredImages.length} images`}
+                </span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"
+                >
+                  <option value={10}>10 / trang</option>
+                  <option value={20}>20 / trang</option>
+                  <option value={50}>50 / trang</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5 font-bold">
+                <button
+                  onClick={() => setImagePage((p) => Math.max(1, p - 1))}
+                  disabled={imagePage <= 1}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>{isVi ? 'Trước' : 'Prev'}</span>
+                </button>
+                <span className="px-2 text-slate-700">
+                  {imagePage} / {totalImagePages}
+                </span>
+                <button
+                  onClick={() => setImagePage((p) => Math.min(totalImagePages, p + 1))}
+                  disabled={imagePage >= totalImagePages}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                >
+                  <span>{isVi ? 'Sau' : 'Next'}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : filteredContainers.length === 0 ? (
         <div className="bg-white p-10 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
           {isVi ? 'Không có container nào khớp bộ lọc.' : 'No containers match the current filter.'}
         </div>
       ) : (
-        /* ================= CONTAINERS LIST TAB ================= */
-        <div className="grid grid-cols-1 gap-3">
-          {filteredContainers.map((c) => (
+        /* ================= CONTAINERS LIST TAB (GROUPED BY NETWORK / COMPOSE + PAGINATION) ================= */
+        <div className="space-y-4">
+          {groupedContainers.map((group) => (
+            <div key={group.key} className="space-y-2.5">
+              {groupBy !== 'flat' && (
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
+                  <div className="flex items-center gap-2 font-extrabold text-slate-800">
+                    {groupBy === 'network' ? (
+                      <Network className="w-3.5 h-3.5 text-[#F26522]" />
+                    ) : (
+                      <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                    )}
+                    <span>
+                      {groupBy === 'network' ? `Network: ${group.label}` : `Compose Stack: ${group.label}`}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    {group.items.filter((x) => x.state === 'running').length}/{group.items.length} running
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3">
+                {group.items.map((c) => (
             <div
               key={c.id}
               className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-orange-300 transition space-y-3"
@@ -1032,6 +1174,50 @@ export function DockerComposePage({
               </div>
             </div>
           ))}
+              </div>
+            </div>
+          ))}
+
+          {/* Containers Pagination Bar */}
+          <div className="bg-white px-4 py-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-500">
+              <span>
+                {isVi
+                  ? `Hiển thị ${(containerPage - 1) * pageSize + 1}–${Math.min(containerPage * pageSize, filteredContainers.length)} / ${filteredContainers.length} containers`
+                  : `Showing ${(containerPage - 1) * pageSize + 1}–${Math.min(containerPage * pageSize, filteredContainers.length)} of ${filteredContainers.length} containers`}
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"
+              >
+                <option value={10}>10 / trang</option>
+                <option value={20}>20 / trang</option>
+                <option value={50}>50 / trang</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5 font-bold">
+              <button
+                onClick={() => setContainerPage((p) => Math.max(1, p - 1))}
+                disabled={containerPage <= 1}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Trước' : 'Prev'}</span>
+              </button>
+              <span className="px-2 text-slate-700">
+                {containerPage} / {totalContainerPages}
+              </span>
+              <button
+                onClick={() => setContainerPage((p) => Math.min(totalContainerPages, p + 1))}
+                disabled={containerPage >= totalContainerPages}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+              >
+                <span>{isVi ? 'Sau' : 'Next'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

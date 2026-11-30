@@ -17,6 +17,16 @@ export interface FileEntry {
 
 export function getBookmarks() {
   const home = os.homedir();
+  if (os.platform() === 'linux') {
+    return [
+      { label: 'Root (/)', path: '/', icon: 'HardDrive' },
+      { label: 'Home (~)', path: home, icon: 'Home' },
+      { label: '/app/data', path: process.env.SMARTMAC_DATA_DIR || '/app/data', icon: 'FolderGit2' },
+      { label: '/etc', path: '/etc', icon: 'Settings' },
+      { label: '/var/log', path: '/var/log', icon: 'FileText' },
+      { label: 'Workspace', path: process.cwd(), icon: 'FolderGit2' },
+    ];
+  }
   return [
     { label: 'Home', path: home, icon: 'Home' },
     { label: 'Desktop', path: path.join(home, 'Desktop'), icon: 'Monitor' },
@@ -74,6 +84,35 @@ export async function listDirectory(dirPath?: string, showHidden = false): Promi
   };
 }
 
+function guessMimeType(ext: string): string {
+  const e = ext.toLowerCase();
+  const map: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+    '.pdf': 'application/pdf',
+    '.zip': 'application/zip',
+    '.gz': 'application/gzip',
+    '.tar': 'application/x-tar',
+    '.json': 'application/json',
+    '.yml': 'text/yaml',
+    '.yaml': 'text/yaml',
+    '.txt': 'text/plain',
+    '.log': 'text/plain',
+    '.md': 'text/markdown',
+    '.js': 'text/javascript',
+    '.ts': 'text/typescript',
+    '.html': 'text/html',
+    '.css': 'text/css',
+    '.csv': 'text/csv',
+    '.sql': 'application/sql',
+  };
+  return map[e] || 'application/octet-stream';
+}
+
 export async function readFilePreview(filePath: string): Promise<{
   path: string;
   name: string;
@@ -81,6 +120,8 @@ export async function readFilePreview(filePath: string): Promise<{
   content: string;
   truncated: boolean;
   isBinary: boolean;
+  mimeType: string;
+  imageDataUrl?: string;
 }> {
   const resolved = path.resolve(filePath.replace(/^~/, os.homedir()));
   const stat = await fs.stat(resolved);
@@ -88,7 +129,25 @@ export async function readFilePreview(filePath: string): Promise<{
     throw new Error('Cannot preview a directory');
   }
 
-  const maxBytes = 64 * 1024; // 64 KB preview
+  const ext = path.extname(resolved).toLowerCase();
+  const mimeType = guessMimeType(ext);
+
+  // Inline image preview for common image formats up to 3 MB
+  if (mimeType.startsWith('image/') && stat.size <= 3 * 1024 * 1024) {
+    const imgBuf = await fs.readFile(resolved);
+    return {
+      path: resolved,
+      name: path.basename(resolved),
+      size: stat.size,
+      content: '',
+      truncated: false,
+      isBinary: true,
+      mimeType,
+      imageDataUrl: `data:${mimeType};base64,${imgBuf.toString('base64')}`,
+    };
+  }
+
+  const maxBytes = 512 * 1024; // 512 KB text editor preview
   const handle = await fs.open(resolved, 'r');
   try {
     const buf = Buffer.alloc(Math.min(stat.size, maxBytes));
@@ -101,13 +160,55 @@ export async function readFilePreview(filePath: string): Promise<{
       path: resolved,
       name: path.basename(resolved),
       size: stat.size,
-      content: isBinary ? '[Binary file - open in Finder or native app to view]' : slice.toString('utf-8'),
+      content: isBinary ? '[Binary file — click Download to save locally]' : slice.toString('utf-8'),
       truncated: stat.size > maxBytes,
       isBinary,
+      mimeType,
     };
   } finally {
     await handle.close();
   }
+}
+
+export async function readFileForDownload(filePath: string): Promise<{
+  resolved: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  base64: string;
+}> {
+  const resolved = path.resolve(filePath.replace(/^~/, os.homedir()));
+  const stat = await fs.stat(resolved);
+  if (stat.isDirectory()) {
+    throw new Error('Cannot download a directory directly');
+  }
+  const maxDownloadBytes = 15 * 1024 * 1024; // 15 MB safety limit
+  if (stat.size > maxDownloadBytes) {
+    throw new Error(`File too large for web download (${Math.round(stat.size / (1024 * 1024))} MB > 15 MB limit)`);
+  }
+  const buf = await fs.readFile(resolved);
+  const ext = path.extname(resolved).toLowerCase();
+  return {
+    resolved,
+    name: path.basename(resolved),
+    size: stat.size,
+    mimeType: guessMimeType(ext),
+    base64: buf.toString('base64'),
+  };
+}
+
+export async function saveUploadedBase64File(
+  dirPath: string,
+  filename: string,
+  base64: string
+): Promise<{ ok: boolean; path: string; size: number }> {
+  const safeName = path.basename(filename || 'upload.bin');
+  const resolvedDir = path.resolve((dirPath || os.homedir()).replace(/^~/, os.homedir()));
+  const dest = path.join(resolvedDir, safeName);
+  const buf = Buffer.from(base64, 'base64');
+  await fs.mkdir(resolvedDir, { recursive: true });
+  await fs.writeFile(dest, buf);
+  return { ok: true, path: dest, size: buf.length };
 }
 
 export async function saveTextFile(filePath: string, content: string): Promise<{ ok: boolean; path: string }> {

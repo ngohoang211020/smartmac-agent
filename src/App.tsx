@@ -67,6 +67,7 @@ import { UserGuidePage } from './components/UserGuidePage';
 import { UptimeMonitorPage } from './components/UptimeMonitorPage';
 import { GlobalConfirmDialog, smartConfirm } from './components/ConfirmModal';
 import { AIAgentDrawer } from './components/AIAgentDrawer';
+import { FileExplorerPage } from './components/FileExplorerPage';
 import { TIMEZONE_OPTIONS, getStoredTimezone, setStoredTimezone } from './utils/timezone';
 
 interface SystemSnapshot {
@@ -1652,7 +1653,7 @@ export default function App() {
                 />
               )}
               {activeTab === 'apps' && <AppsAndProcessesTab t={t} lang={lang} onToast={showToast} />}
-              {activeTab === 'files' && <FileExplorerTab t={t} onToast={showToast} />}
+              {activeTab === 'files' && <FileExplorerPage lang={lang} onToast={showToast} />}
               {activeTab === 'network' && <WifiAndNetworkTab t={t} lang={lang} snapshot={snapshot} onToast={showToast} />}
               {activeTab === 'social' && <SocialHubTab t={t} lang={lang} onToast={showToast} />}
               {activeTab === 'vps' && <VpsRemotePage lang={lang} onToast={showToast} />}

@@ -8,7 +8,7 @@ import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { getSystemSnapshot, runQuickSystemAction } from './services/system.js';
 import { getTopProcesses, listInstalledApps, launchApplication, quitApplication, killProcessByPid, getAppIconPngPath, uninstallApplication, } from './services/processes.js';
-import { getBookmarks, listDirectory, readFilePreview, saveTextFile, createFolder, renameEntry, moveToTrash, revealInFinder, searchFilesInDir, } from './services/files.js';
+import { getBookmarks, listDirectory, readFilePreview, readFileForDownload, saveTextFile, saveUploadedBase64File, createFolder, renameEntry, moveToTrash, revealInFinder, searchFilesInDir, } from './services/files.js';
 import { getNetworkOverview, scanWifiNetworks, toggleWifiPower, runPingDiagnostic, openMacLocationSettings, connectToWifiNetwork, } from './services/network.js';
 import { loadConfig, saveConfig, resetGmailSession, getGmailOAuthUrl, handleGmailOAuthCallback, fetchGmailMessages, fetchUnreadGmail3Days, sendGmailMessage, openExternalWebApp, } from './services/social.js';
 import { listVpsServers, saveVpsServer, deleteVpsServer, launchNativeSshTerminal, executeRemoteVpsCommand, listLocalSshKeys, inspectVpsOverviewViaSsh, listVpsDockerViaSsh, runVpsDockerActionViaSsh, } from './services/vps.js';
@@ -386,6 +386,41 @@ app.get('/api/files/preview', async (req, res) => {
     }
     catch (err) {
         res.status(400).json({ error: err.message });
+    }
+});
+app.get('/api/files/download-data', async (req, res) => {
+    try {
+        const filePath = String(req.query.path || '');
+        const data = await readFileForDownload(filePath);
+        recordAuditEvent('files', 'download', data.resolved, 'ok', `${data.size} bytes`);
+        res.json({ ok: true, name: data.name, size: data.size, mimeType: data.mimeType, base64: data.base64 });
+    }
+    catch (err) {
+        res.status(400).json({ ok: false, error: err.message });
+    }
+});
+app.get('/api/files/download', async (req, res) => {
+    try {
+        const filePath = String(req.query.path || '');
+        const data = await readFileForDownload(filePath);
+        recordAuditEvent('files', 'download', data.resolved, 'ok', `${data.size} bytes`);
+        res.setHeader('Content-Type', data.mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${data.name.replace(/"/g, '')}"`);
+        return res.send(Buffer.from(data.base64, 'base64'));
+    }
+    catch (err) {
+        res.status(400).json({ ok: false, error: err.message });
+    }
+});
+app.post('/api/files/upload', async (req, res) => {
+    try {
+        const { dirPath, filename, base64 } = req.body || {};
+        const data = await saveUploadedBase64File(String(dirPath || ''), String(filename || ''), String(base64 || ''));
+        recordAuditEvent('files', 'upload', data.path, 'ok', `${data.size} bytes`);
+        res.json(data);
+    }
+    catch (err) {
+        res.status(400).json({ ok: false, error: err.message });
     }
 });
 app.post('/api/files/save', async (req, res) => {

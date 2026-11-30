@@ -251,11 +251,15 @@ function MarkdownContent({ text }: { text: string }) {
 export function AIAgentDrawer({
   lang,
   activeNodeId,
+  pendingRequest,
+  onConsumePending,
   onClose,
   onToast,
 }: {
   lang: Lang;
   activeNodeId: string;
+  pendingRequest?: { id: number; prompt: string; container?: string } | null;
+  onConsumePending?: () => void;
   onClose: () => void;
   onToast: (m: string, type?: 'ok' | 'err') => void;
 }) {
@@ -365,10 +369,11 @@ export function AIAgentDrawer({
     }
   };
 
-  const sendMessage = async (textOverride?: string) => {
+  const sendMessage = async (textOverride?: string, containerOverride?: string) => {
     const prompt = (textOverride ?? input).trim();
     if (!prompt || loading) return;
     setInput('');
+    const effectiveContainer = containerOverride !== undefined ? containerOverride : targetContainer;
     const nextHistory = [...messages, { role: 'user' as const, content: prompt }];
     setMessages(nextHistory);
     setLoading(true);
@@ -380,7 +385,7 @@ export function AIAgentDrawer({
         body: JSON.stringify({
           message: prompt,
           lang,
-          targetContainer: targetContainer || undefined,
+          targetContainer: effectiveContainer || undefined,
           history: nextHistory.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
@@ -403,6 +408,19 @@ export function AIAgentDrawer({
       setLoading(false);
     }
   };
+
+  // Auto-run diagnostic prompts triggered from clicking a chart peak/point
+  const lastPendingIdRef = useRef<number>(0);
+  useEffect(() => {
+    if (pendingRequest && pendingRequest.id !== lastPendingIdRef.current) {
+      lastPendingIdRef.current = pendingRequest.id;
+      if (pendingRequest.container) {
+        setTargetContainer(pendingRequest.container);
+      }
+      sendMessage(pendingRequest.prompt, pendingRequest.container);
+      onConsumePending?.();
+    }
+  }, [pendingRequest]);
 
   const quickPrompts = isVi
     ? [

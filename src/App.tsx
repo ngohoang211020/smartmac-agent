@@ -67,6 +67,7 @@ import { UserGuidePage } from './components/UserGuidePage';
 import { UptimeMonitorPage } from './components/UptimeMonitorPage';
 import { GlobalConfirmDialog, smartConfirm } from './components/ConfirmModal';
 import { AIAgentDrawer } from './components/AIAgentDrawer';
+import { TIMEZONE_OPTIONS, getStoredTimezone, setStoredTimezone } from './utils/timezone';
 
 interface SystemSnapshot {
   timestamp: number;
@@ -195,6 +196,53 @@ export default function App() {
   const toggleAppTheme = () => {
     setAppTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
+
+  // System Font Size Scaling (scales root rem smoothly without breaking layout)
+  const FONT_STEPS = [94, 100, 109, 118];
+  const [fontScale, setFontScale] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('smartmac_font_scale'));
+    return FONT_STEPS.includes(saved) ? saved : 100;
+  });
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${(16 * fontScale) / 100}px`;
+    localStorage.setItem('smartmac_font_scale', String(fontScale));
+  }, [fontScale]);
+
+  const stepFontScale = (dir: -1 | 1) => {
+    const idx = FONT_STEPS.indexOf(fontScale);
+    const nextIdx = Math.max(0, Math.min(FONT_STEPS.length - 1, (idx === -1 ? 1 : idx) + dir));
+    setFontScale(FONT_STEPS[nextIdx]);
+  };
+
+  // Global Display Timezone (VN, US-ET, US-PT, UTC, JP, SG, UK)
+  const [timezone, setTimezone] = useState<string>(() => getStoredTimezone());
+  const handleSetTimezone = (nextTz: string) => {
+    setTimezone(nextTz);
+    setStoredTimezone(nextTz);
+  };
+
+  // Chart-to-AI Diagnosis Bridge
+  const [pendingAiRequest, setPendingAiRequest] = useState<{
+    id: number;
+    prompt: string;
+    container?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const onDiagnose = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (!detail.prompt) return;
+      setAgentOpen(true);
+      setPendingAiRequest({
+        id: Date.now(),
+        prompt: String(detail.prompt),
+        container: detail.container ? String(detail.container) : undefined,
+      });
+    };
+    window.addEventListener('smartmac-ai-diagnose', onDiagnose);
+    return () => window.removeEventListener('smartmac-ai-diagnose', onDiagnose);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [activeNodeId, setActiveNodeId] = useState<string>(() => localStorage.getItem('smartmac_active_node') || 'local');
@@ -979,6 +1027,48 @@ export default function App() {
               </div>
             )}
 
+            {/* System Font Size Scale (A- / 100% / A+) */}
+            <div
+              className="hidden sm:flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold"
+              title={lang === 'vi' ? 'Tăng / giảm cỡ chữ toàn hệ thống' : 'Adjust system font size'}
+            >
+              <button
+                onClick={() => stepFontScale(-1)}
+                disabled={fontScale <= FONT_STEPS[0]}
+                className="px-2 py-1 rounded-md text-slate-600 hover:bg-white hover:text-[#F26522] disabled:opacity-35 transition cursor-pointer"
+              >
+                A-
+              </button>
+              <button
+                onClick={() => setFontScale(100)}
+                className="px-1.5 py-1 text-[10px] font-mono text-slate-500 hover:text-slate-900 cursor-pointer"
+                title={lang === 'vi' ? 'Đặt lại 100%' : 'Reset to 100%'}
+              >
+                {fontScale}%
+              </button>
+              <button
+                onClick={() => stepFontScale(1)}
+                disabled={fontScale >= FONT_STEPS[FONT_STEPS.length - 1]}
+                className="px-2 py-1 rounded-md text-slate-600 hover:bg-white hover:text-[#F26522] disabled:opacity-35 transition cursor-pointer"
+              >
+                A+
+              </button>
+            </div>
+
+            {/* Global Timezone Picker (VN / US / UTC / JP / SG / UK) */}
+            <select
+              value={timezone}
+              onChange={(e) => handleSetTimezone(e.target.value)}
+              title={lang === 'vi' ? 'Chọn múi giờ hiển thị cho tất cả biểu đồ & log' : 'Select display timezone for all charts & logs'}
+              className="hidden md:block px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none focus:border-[#F26522]"
+            >
+              {TIMEZONE_OPTIONS.map((tz) => (
+                <option key={tz.id} value={tz.id}>
+                  🌐 {tz.short}
+                </option>
+              ))}
+            </select>
+
             {/* ENG / VIETNAMESE Language Switcher Pill */}
             <div className="flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold">
               <button
@@ -1611,6 +1701,8 @@ export default function App() {
             <AIAgentDrawer
               lang={lang}
               activeNodeId={activeNodeId}
+              pendingRequest={pendingAiRequest}
+              onConsumePending={() => setPendingAiRequest(null)}
               onClose={() => setAgentOpen(false)}
               onToast={showToast}
             />

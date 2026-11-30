@@ -487,6 +487,7 @@ export async function analyzeContainerHttpLogs(containerId, options = {}) {
                 downtimeMinutes += Math.round(bucketMinutes * 10) / 10;
             const d = new Date(b.ts);
             timeline.push({
+                ts: Math.round(b.ts),
                 label: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
                 ok2xx: b.ok2xx,
                 warn4xx: b.warn4xx,

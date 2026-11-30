@@ -17,3 +17,10 @@ smartmac-data/
 smartmac-metrics.db
 smartmac-metrics.db-wal
 smartmac-metrics.db-shm
+
+# Local IDE & SSH key safety guards
+.idea/
+hoangngo
+hoangngo.pub
+*.pem
+*.key

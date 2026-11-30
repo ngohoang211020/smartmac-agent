@@ -11,8 +11,10 @@ import {
   ChevronRight,
   Zap,
   Activity,
+  Sparkles,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
+import { formatTsInTimezone, getStoredTimezone, getTimezoneShortLabel } from '../utils/timezone';
 
 interface MinimalContainer {
   id: string;
@@ -48,6 +50,7 @@ interface SummaryContainer {
 }
 
 interface HttpTimelinePoint {
+  ts?: number;
   label: string;
   ok2xx: number;
   warn4xx: number;
@@ -121,13 +124,21 @@ function ObservabilityChart({
   series,
   unit,
   emptyText,
+  tzLabel,
+  onSelectPoint,
+  onDiagnosePeak,
+  diagnoseBtnLabel,
 }: {
   title: string;
   subtitle?: string;
-  points: Array<{ label: string; [k: string]: any }>;
+  points: Array<{ ts?: number; label: string; [k: string]: any }>;
   series: SeriesDef[];
   unit: string;
   emptyText: string;
+  tzLabel?: string;
+  onSelectPoint?: (point: { ts?: number; label: string; [k: string]: any }) => void;
+  onDiagnosePeak?: () => void;
+  diagnoseBtnLabel?: string;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const width = 560;
@@ -173,10 +184,17 @@ function ObservabilityChart({
     <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <div>
-          <div className="text-xs font-extrabold text-slate-900">{title}</div>
+          <div className="text-xs font-extrabold text-slate-900 flex items-center gap-2 flex-wrap">
+            <span>{title}</span>
+            {tzLabel && (
+              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                🌐 {tzLabel}
+              </span>
+            )}
+          </div>
           {subtitle && <div className="text-[10px] text-slate-400">{subtitle}</div>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {series.map((s) => (
             <span
               key={s.key}
@@ -189,14 +207,30 @@ function ObservabilityChart({
               </span>
             </span>
           ))}
+          {onDiagnosePeak && (
+            <button
+              type="button"
+              onClick={onDiagnosePeak}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 hover:bg-orange-100 text-[#F26522] border border-orange-200 text-[10px] font-bold transition cursor-pointer"
+              title="Ask DevOps SRE AI to diagnose the highest peak on this chart"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>{diagnoseBtnLabel || 'AI Diagnose Peak'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       <div className="relative">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-44 select-none overflow-visible"
+          className={`w-full h-44 select-none overflow-visible ${onSelectPoint ? 'cursor-pointer' : ''}`}
           onMouseLeave={() => setHoverIdx(null)}
+          onClick={() => {
+            if (onSelectPoint && hoverIdx !== null && points[hoverIdx]) {
+              onSelectPoint(points[hoverIdx]);
+            }
+          }}
           onMouseMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             const relX = ((e.clientX - rect.left) / rect.width) * width;
@@ -313,8 +347,11 @@ function ObservabilityChart({
         </svg>
 
         {hoverIdx !== null && points[hoverIdx] && (
-          <div className="mt-1 flex items-center justify-end text-[10px] font-mono text-slate-400">
-            @ {points[hoverIdx].label}
+          <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span className="text-[#F26522] font-semibold">
+              {onSelectPoint ? 'Click để AI chẩn đoán mốc này' : ''}
+            </span>
+            <span>@ {points[hoverIdx].label}</span>
           </div>
         )}
       </div>
@@ -334,6 +371,26 @@ export function DockerAnalyticsPanel({
   const [selectedName, setSelectedName] = useState<string>('');
   const [range, setRange] = useState<'1h' | '6h' | '24h' | '7d'>('24h');
   const [httpSince, setHttpSince] = useState<'15m' | '1h' | '6h' | '24h'>('24h');
+  const [timezone, setTimezone] = useState<string>(() => getStoredTimezone());
+
+  useEffect(() => {
+    const onTz = (e: Event) => {
+      const next = (e as CustomEvent).detail;
+      if (typeof next === 'string') setTimezone(next);
+    };
+    window.addEventListener('smartmac-tz-change', onTz);
+    return () => window.removeEventListener('smartmac-tz-change', onTz);
+  }, []);
+
+  const tzShort = getTimezoneShortLabel(timezone);
+
+  const triggerAiDiagnosis = (prompt: string) => {
+    window.dispatchEvent(
+      new CustomEvent('smartmac-ai-diagnose', {
+        detail: { prompt, container: selectedContainer?.name || '' },
+      })
+    );
+  };
 
   const [loadingMetrics, setLoadingMetrics] = useState(false);
   const [historySeries, setHistorySeries] = useState<MetricPoint[]>([]);
@@ -402,6 +459,24 @@ export function DockerAnalyticsPanel({
     if (mode === 'metrics') loadMetrics();
     else loadHttpAnalytics();
   }, [mode, selectedContainer?.name, range, httpSince]);
+
+  const formattedHistorySeries = useMemo(
+    () =>
+      historySeries.map((p) => ({
+        ...p,
+        label: p.ts ? formatTsInTimezone(p.ts, timezone, range === '7d' ? 'dateTime' : 'time') : p.label,
+      })),
+    [historySeries, timezone, range]
+  );
+
+  const formattedHttpTimeline = useMemo(
+    () =>
+      (httpData?.timeline || []).map((b) => ({
+        ...b,
+        label: b.ts ? formatTsInTimezone(b.ts, timezone, 'time') : b.label,
+      })),
+    [httpData, timezone]
+  );
 
   const pagedEndpoints = useMemo(() => {
     const all = httpData?.topEndpoints || [];
@@ -528,19 +603,59 @@ export function DockerAnalyticsPanel({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <ObservabilityChart
-              title={isVi ? `CPU Utilization — ${selectedContainer?.name || ''}` : `CPU Utilization — ${selectedContainer?.name || ''}`}
-              subtitle={isVi ? 'Di chuột lên biểu đồ để xem chi tiết từng mốc thời gian' : 'Hover across timeline to inspect values'}
-              points={historySeries}
+              title={`CPU Utilization — ${selectedContainer?.name || ''}`}
+              subtitle={isVi ? 'Bấm vào điểm bất kỳ trên biểu đồ để AI chẩn đoán nguyên nhân' : 'Click any point on chart to ask AI why CPU spiked'}
+              points={formattedHistorySeries}
               series={[{ key: 'cpuPct', label: 'CPU', color: '#F26522', fill: true }]}
               unit="%"
+              tzLabel={tzShort}
+              diagnoseBtnLabel={isVi ? 'Chẩn đoán Peak' : 'AI Diagnose Peak'}
+              onSelectPoint={(pt) => {
+                const when = pt.ts ? formatTsInTimezone(pt.ts, timezone, 'full') : pt.label;
+                triggerAiDiagnosis(
+                  isVi
+                    ? `Phân tích & chẩn đoán nguyên nhân tại thời điểm ${when} (${tzShort}) khi container "${selectedContainer?.name}" có mức CPU ${pt.cpuPct}% (RAM ${pt.memMb}MB, trung bình CPU ${stats.avgCpu}%). Hãy đọc log gần nhất và HTTP traffic để tìm nguyên nhân gốc & đề xuất cách tối ưu.`
+                    : `Diagnose why container "${selectedContainer?.name}" hit CPU ${pt.cpuPct}% (RAM ${pt.memMb}MB, avg CPU ${stats.avgCpu}%) at ${when} (${tzShort}). Inspect recent logs and HTTP traffic for root cause and mitigation.`
+                );
+              }}
+              onDiagnosePeak={() => {
+                const peak = formattedHistorySeries.reduce((best, cur) => (cur.cpuPct > best.cpuPct ? cur : best), formattedHistorySeries[0]);
+                if (!peak) return;
+                const when = peak.ts ? formatTsInTimezone(peak.ts, timezone, 'full') : peak.label;
+                triggerAiDiagnosis(
+                  isVi
+                    ? `Chẩn đoán điểm đỉnh CPU cao nhất (${peak.cpuPct}%) của container "${selectedContainer?.name}" lúc ${when} (${tzShort}) (trung bình ${stats.avgCpu}%). Kiểm tra log & HTTP requests để giải thích vì sao CPU tăng đột biến.`
+                    : `Diagnose the highest CPU peak (${peak.cpuPct}%) on "${selectedContainer?.name}" at ${when} (${tzShort}) (avg ${stats.avgCpu}%). Check logs & HTTP traffic for root cause.`
+                );
+              }}
               emptyText={isVi ? 'Đang thu thập dữ liệu mẫu (mỗi 60 giây)...' : 'Collecting 60s telemetry samples...'}
             />
             <ObservabilityChart
-              title={isVi ? `Memory Footprint — ${selectedContainer?.name || ''}` : `Memory Footprint — ${selectedContainer?.name || ''}`}
-              subtitle={isVi ? 'Mức sử dụng RAM thực tế (MB)' : 'Active memory consumption (MB)'}
-              points={historySeries}
+              title={`Memory Footprint — ${selectedContainer?.name || ''}`}
+              subtitle={isVi ? 'Bấm vào điểm bất kỳ để AI kiểm tra rò rỉ / tăng RAM' : 'Click any point to ask AI about memory spikes'}
+              points={formattedHistorySeries}
               series={[{ key: 'memMb', label: 'RAM', color: '#6366F1', fill: true }]}
               unit=" MB"
+              tzLabel={tzShort}
+              diagnoseBtnLabel={isVi ? 'Chẩn đoán RAM' : 'AI Diagnose RAM'}
+              onSelectPoint={(pt) => {
+                const when = pt.ts ? formatTsInTimezone(pt.ts, timezone, 'full') : pt.label;
+                triggerAiDiagnosis(
+                  isVi
+                    ? `Phân tích mức sử dụng RAM ${pt.memMb}MB của container "${selectedContainer?.name}" lúc ${when} (${tzShort}) (Peak ${stats.peakMemMb}MB, Avg ${stats.avgMemMb}MB). Kiểm tra xem có dấu hiệu memory leak hoặc tải bất thường không.`
+                    : `Analyze memory usage of ${pt.memMb}MB on "${selectedContainer?.name}" at ${when} (${tzShort}) (Peak ${stats.peakMemMb}MB, Avg ${stats.avgMemMb}MB). Check for leaks or traffic spikes.`
+                );
+              }}
+              onDiagnosePeak={() => {
+                const peak = formattedHistorySeries.reduce((best, cur) => (cur.memMb > best.memMb ? cur : best), formattedHistorySeries[0]);
+                if (!peak) return;
+                const when = peak.ts ? formatTsInTimezone(peak.ts, timezone, 'full') : peak.label;
+                triggerAiDiagnosis(
+                  isVi
+                    ? `Chẩn đoán đỉnh RAM cao nhất (${peak.memMb}MB) của container "${selectedContainer?.name}" lúc ${when} (${tzShort}). Kiểm tra log & metrics để đánh giá nguy cơ OOM.`
+                    : `Diagnose peak RAM (${peak.memMb}MB) on "${selectedContainer?.name}" at ${when} (${tzShort}) and evaluate OOM risk.`
+                );
+              }}
               emptyText={isVi ? 'Đang thu thập dữ liệu mẫu (mỗi 60 giây)...' : 'Collecting 60s telemetry samples...'}
             />
           </div>
@@ -716,26 +831,49 @@ export function DockerAnalyticsPanel({
               {/* Grafana-Style Multi-Series Latency (P50 / P95 / P99) + Throughput Chart */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <ObservabilityChart
-                  title={isVi ? 'Latency Percentiles (P50 / P95 / P99)' : 'Latency Percentiles (P50 / P95 / P99)'}
-                  subtitle={isVi ? 'Phân vị thời gian phản hồi HTTP theo thời gian' : 'HTTP response time distribution over time'}
-                  points={httpData.timeline}
+                  title="Latency Percentiles (P50 / P95 / P99)"
+                  subtitle={isVi ? 'Bấm vào mốc thời gian bất kỳ để AI giải thích vì sao chậm' : 'Click any timestamp to diagnose latency spikes'}
+                  points={formattedHttpTimeline}
                   series={[
                     { key: 'p99Ms', label: 'P99', color: '#F43F5E', fill: false },
                     { key: 'p95Ms', label: 'P95', color: '#F59E0B', fill: false },
                     { key: 'p50Ms', label: 'P50', color: '#10B981', fill: true },
                   ]}
                   unit="ms"
+                  tzLabel={tzShort}
+                  diagnoseBtnLabel={isVi ? 'Chẩn đoán P99' : 'AI Diagnose P99'}
+                  onSelectPoint={(pt) => {
+                    const when = pt.ts ? formatTsInTimezone(pt.ts, timezone, 'full') : pt.label;
+                    triggerAiDiagnosis(
+                      isVi
+                        ? `Tại mốc ${when} (${tzShort}), container "${selectedContainer?.name}" có độ trễ P50=${pt.p50Ms}ms, P95=${pt.p95Ms}ms, P99=${pt.p99Ms}ms (${pt.total} requests, 4xx=${pt.warn4xx}, 5xx=${pt.err5xx}). Hãy phân tích endpoint nào gây chậm và nguyên nhân gốc.`
+                        : `At ${when} (${tzShort}), "${selectedContainer?.name}" had P50=${pt.p50Ms}ms, P95=${pt.p95Ms}ms, P99=${pt.p99Ms}ms (${pt.total} reqs, 4xx=${pt.warn4xx}, 5xx=${pt.err5xx}). Identify the slow endpoints and root cause.`
+                    );
+                  }}
+                  onDiagnosePeak={() => {
+                    const peak = formattedHttpTimeline.reduce((best, cur) => (cur.p99Ms > best.p99Ms ? cur : best), formattedHttpTimeline[0]);
+                    if (!peak) return;
+                    const when = peak.ts ? formatTsInTimezone(peak.ts, timezone, 'full') : peak.label;
+                    triggerAiDiagnosis(
+                      isVi
+                        ? `Chẩn đoán điểm đỉnh Latency P99 cao nhất (${peak.p99Ms}ms) của "${selectedContainer?.name}" lúc ${when} (${tzShort}). Endpoint nào gây chậm nhất và nên tối ưu ra sao?`
+                        : `Diagnose the highest P99 latency spike (${peak.p99Ms}ms) on "${selectedContainer?.name}" at ${when} (${tzShort}). Which endpoints are slowest?`
+                    );
+                  }}
                   emptyText={isVi ? 'Không có dữ liệu độ trễ' : 'No latency data'}
                 />
 
                 <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div>
-                      <div className="text-xs font-extrabold text-slate-900">
-                        {isVi ? 'HTTP Throughput & Status Distribution' : 'HTTP Throughput & Status Distribution'}
+                      <div className="text-xs font-extrabold text-slate-900 flex items-center gap-2">
+                        <span>HTTP Throughput & Status Distribution</span>
+                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                          🌐 {tzShort}
+                        </span>
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        {httpData.throughputRpm} req/min avg
+                        {httpData.throughputRpm} req/min avg • {isVi ? 'Bấm vào cột bất kỳ để AI phân tích' : 'Click any bar to diagnose'}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 text-[10px] font-bold">
@@ -745,25 +883,36 @@ export function DockerAnalyticsPanel({
                     </div>
                   </div>
                   <div className="h-44 flex items-end gap-1.5 pt-3">
-                    {httpData.timeline.map((b, i) => {
+                    {formattedHttpTimeline.map((b, i) => {
                       const total = b.ok2xx + b.warn4xx + b.err5xx;
-                      const maxT = Math.max(1, ...httpData.timeline.map((x) => x.ok2xx + x.warn4xx + x.err5xx));
+                      const maxT = Math.max(1, ...formattedHttpTimeline.map((x) => x.ok2xx + x.warn4xx + x.err5xx));
                       const hPct = Math.max(5, Math.round((total / maxT) * 100));
                       const okShare = total ? (b.ok2xx / total) * 100 : 0;
                       const wShare = total ? (b.warn4xx / total) * 100 : 0;
                       const eShare = total ? (b.err5xx / total) * 100 : 0;
                       return (
-                        <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+                        <div
+                          key={i}
+                          onClick={() => {
+                            const when = b.ts ? formatTsInTimezone(b.ts, timezone, 'full') : b.label;
+                            triggerAiDiagnosis(
+                              isVi
+                                ? `Phân tích lưu lượng HTTP lúc ${when} (${tzShort}) trên container "${selectedContainer?.name}": tổng ${total} requests (${b.rpm} req/min), gồm 2xx=${b.ok2xx}, 4xx=${b.warn4xx}, 5xx=${b.err5xx}. Cho biết endpoint nào được gọi nhiều nhất, có bot quét hay lỗi hệ thống không?`
+                                : `Analyze HTTP traffic spike at ${when} (${tzShort}) on "${selectedContainer?.name}": ${total} reqs (${b.rpm} rpm), 2xx=${b.ok2xx}, 4xx=${b.warn4xx}, 5xx=${b.err5xx}. What caused this spike?`
+                            );
+                          }}
+                          className="flex-1 flex flex-col items-center gap-1 h-full justify-end cursor-pointer"
+                        >
                           <div
-                            className="w-full rounded-t overflow-hidden flex flex-col-reverse hover:opacity-85 transition"
+                            className="w-full rounded-t overflow-hidden flex flex-col-reverse hover:opacity-80 transition"
                             style={{ height: `${hPct}%` }}
-                            title={`${b.label}: ${total} req (${b.rpm} rpm) | 2xx:${b.ok2xx}, 4xx:${b.warn4xx}, 5xx:${b.err5xx}`}
+                            title={`${b.label} (${tzShort}): ${total} req (${b.rpm} rpm) | 2xx:${b.ok2xx}, 4xx:${b.warn4xx}, 5xx:${b.err5xx} — Click để AI phân tích`}
                           >
                             {okShare > 0 && <div className="bg-emerald-500 w-full" style={{ height: `${okShare}%` }} />}
                             {wShare > 0 && <div className="bg-amber-400 w-full" style={{ height: `${wShare}%` }} />}
                             {eShare > 0 && <div className="bg-rose-500 w-full" style={{ height: `${eShare}%` }} />}
                           </div>
-                          {i % Math.max(1, Math.floor(httpData.timeline.length / 5)) === 0 && (
+                          {i % Math.max(1, Math.floor(formattedHttpTimeline.length / 5)) === 0 && (
                             <span className="text-[9px] font-mono text-slate-400">{b.label}</span>
                           )}
                         </div>

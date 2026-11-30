@@ -918,6 +918,20 @@ app.post('/api/cluster/broadcast', async (req, res) => {
     const results = await broadcastCommandToNodes(Array.isArray(nodeIds) ? nodeIds : [], String(command || ''));
     res.json({ ok: true, results });
 });
+function buildSelfUpdateShellCommand(force = false) {
+    // Runs in background via ephemeral helper container so it works on BOTH old & new smartmac-agent containers
+    // and never hits the 18s Hub command timeout while pulling layers.
+    const checkDiff = force
+        ? 'true'
+        : '[ "$(docker inspect --format "{{.Image}}" "$2" 2>/dev/null)" != "$(docker image inspect --format "{{.Id}}" "$1" 2>/dev/null)" ]';
+    return [
+        'IMG="${SMARTMAC_IMAGE:-211020/smartmac-agent:latest}"',
+        'NAME="${SMARTMAC_CONTAINER_NAME:-smartmac-agent}"',
+        'NODE="${SMARTMAC_NODE_NAME:-$(docker info --format "{{.Name}}" 2>/dev/null)}"',
+        `nohup sh -c 'docker pull "$1" >/tmp/sm-update.log 2>&1 && if ${checkDiff}; then docker run --rm -d -v /var/run/docker.sock:/var/run/docker.sock -e T_NAME="$2" -e T_IMG="$1" -e T_TOK="$3" -e T_NODE="$4" "$1" sh -c "sleep 2 && docker rm -f \\"\\$T_NAME\\" >/dev/null 2>&1 || true; docker run -d --name \\"\\$T_NAME\\" --restart unless-stopped -v /var/run/docker.sock:/var/run/docker.sock -e SMARTMAC_HUB_TOKEN=\\"\\$T_TOK\\" -e SMARTMAC_NODE_NAME=\\"\\$T_NODE\\" \\"\\$T_IMG\\"" >>/tmp/sm-update.log 2>&1; fi' _ "$IMG" "$NAME" "$SMARTMAC_HUB_TOKEN" "$NODE" >/dev/null 2>&1 &`,
+        'echo "Upgrade started in background (pulling $IMG & swapping $NAME if newer — ~15s)"',
+    ].join('; ');
+}
 app.post('/api/cluster/nodes/:id/update', async (req, res) => {
     const id = req.params.id;
     const force = Boolean(req.body?.force);
@@ -927,7 +941,7 @@ app.post('/api/cluster/nodes/:id/update', async (req, res) => {
     }
     const result = await dispatchHubCommand(id, {
         kind: 'exec',
-        command: force ? '__SMARTMAC_SELF_UPDATE_FORCE__' : '__SMARTMAC_SELF_UPDATE__',
+        command: buildSelfUpdateShellCommand(force),
     });
     res.json(result);
 });
@@ -936,10 +950,11 @@ app.post('/api/cluster/update-all', async (req, res) => {
     recordAuditEvent('cluster', 'self_update_all_agents', 'fleet', 'ok');
     const hubNodes = await fetchHubNodes(true);
     const onlineHubs = hubNodes.filter((h) => h.online);
+    const cmd = buildSelfUpdateShellCommand(force);
     const results = await Promise.all(onlineHubs.map(async (h) => {
         const r = await dispatchHubCommand(h.nodeId, {
             kind: 'exec',
-            command: force ? '__SMARTMAC_SELF_UPDATE_FORCE__' : '__SMARTMAC_SELF_UPDATE__',
+            command: cmd,
         });
         return { nodeId: h.nodeId, name: h.name, ok: r.ok, output: r.output };
     }));

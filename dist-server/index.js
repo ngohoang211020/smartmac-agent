@@ -19,7 +19,7 @@ import { listUptimeMonitors, saveUptimeMonitor, togglePauseUptimeMonitor, delete
 import { startDockerMetricsRecorder, getContainerMetricsHistory, getDockerMetricsSummary, analyzeContainerHttpLogs, } from './services/dockerAnalytics.js';
 import { MEDIA_CAPTURES_DIR, listCapturedMedia, takeNativeOsScreenshot, saveBase64MediaFile, deleteMediaFile, } from './services/media.js';
 import { nodeSecretAuthGuard, getLocalNodeTelemetry, listLocalDockerContainers, runLocalDockerAction, removeLocalDockerImages, pruneUnusedLocalDockerImages, getLocalDockerLogs, execLocalNodeCommand, listClusterNodes, saveClusterNode, deleteClusterNode, pollAllClusterNodes, getRemoteNodeDocker, runRemoteNodeDockerAction, broadcastCommandToNodes, } from './services/cluster.js';
-import { processAgentMessage } from './services/agent.js';
+import { processAgentMessage, loadAiConfig, saveAiConfig } from './services/agent.js';
 import { attachTerminalSession } from './services/terminal.js';
 import { strictLocalOriginGuard, adminPinAuthGuard, getSecurityStatus, saveSecurityPin, verifySecurityPin, revokeAllSessions, recordAuditEvent, getAuditLogs, clearAuditLogs, isWsAuthorized, isTrustedOriginOrHost, } from './security.js';
 const __filename = fileURLToPath(import.meta.url);
@@ -49,7 +49,8 @@ app.use('/api', async (req, res, next) => {
         req.path.startsWith('/cluster') ||
         req.path.startsWith('/security') ||
         req.path.startsWith('/node') ||
-        req.path.startsWith('/social')) {
+        req.path.startsWith('/social') ||
+        req.path.startsWith('/agent/config')) {
         return next();
     }
     try {
@@ -101,7 +102,14 @@ app.use('/api', async (req, res, next) => {
                     networkTraffic: { rxSec: 0, txSec: 0 },
                 });
             }
-            const proxied = await proxyHubHttpRequest(targetNodeId, req.method, req.originalUrl, req.body);
+            let forwardBody = req.body;
+            if (req.method === 'POST' && req.path === '/agent/chat' && forwardBody && typeof forwardBody === 'object') {
+                const masterAi = await loadAiConfig().catch(() => null);
+                if (masterAi && (masterAi.apiKey || masterAi.provider === 'ollama')) {
+                    forwardBody = { ...forwardBody, _masterAiConfig: masterAi };
+                }
+            }
+            const proxied = await proxyHubHttpRequest(targetNodeId, req.method, req.originalUrl, forwardBody);
             res.status(proxied.status);
             res.setHeader('Content-Type', proxied.contentType);
             return res.send(proxied.body);
@@ -937,11 +945,35 @@ app.post('/api/cluster/update-all', async (req, res) => {
     }));
     res.json({ ok: true, count: results.length, results });
 });
-// --- AI AGENT CHAT ROUTE ---
+// --- AI AGENT CHAT & PROVIDER CONFIG ROUTES ---
+app.get('/api/agent/config', async (_req, res) => {
+    const cfg = await loadAiConfig();
+    res.json({
+        provider: cfg.provider,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        hasApiKey: Boolean(cfg.apiKey && cfg.apiKey.length >= 8),
+    });
+});
+app.post('/api/agent/config', async (req, res) => {
+    try {
+        const saved = await saveAiConfig(req.body || {});
+        res.json({
+            ok: true,
+            provider: saved.provider,
+            model: saved.model,
+            baseUrl: saved.baseUrl,
+            hasApiKey: Boolean(saved.apiKey && saved.apiKey.length >= 8),
+        });
+    }
+    catch (err) {
+        res.status(400).json({ ok: false, error: err.message });
+    }
+});
 app.post('/api/agent/chat', async (req, res) => {
     try {
-        const { message, history, lang } = req.body;
-        const result = await processAgentMessage(message || '', history || [], lang || 'vi');
+        const { message, history, lang, _masterAiConfig } = req.body;
+        const result = await processAgentMessage(message || '', history || [], lang || 'vi', _masterAiConfig);
         res.json(result);
     }
     catch (err) {

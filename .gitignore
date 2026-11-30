@@ -13,6 +13,7 @@ smartmac-data/
 .local-alerts.json
 .local-hub-token.json
 .local-uptime-monitors.json
+.local-ai-config.json
 smartmac-metrics.db
 smartmac-metrics.db-wal
 smartmac-metrics.db-shm

@@ -1,10 +1,45 @@
-import { getSystemSnapshot, runQuickSystemAction } from './system.js';
-import { getTopProcesses, launchApplication, quitApplication, killProcessByPid } from './processes.js';
-import { listDirectory, createFolder } from './files.js';
-import { getNetworkOverview, runPingDiagnostic } from './network.js';
-import { fetchGmailMessages, openExternalWebApp, loadConfig } from './social.js';
-import os from 'os';
+import fs from 'fs/promises';
 import path from 'path';
+import { getSystemSnapshot } from './system.js';
+import { getTopProcesses } from './processes.js';
+import { listLocalDockerContainers, getLocalDockerLogs, runLocalDockerAction } from './cluster.js';
+import { analyzeContainerHttpLogs, getContainerMetricsHistory, getDockerMetricsSummary } from './dockerAnalytics.js';
+import { loadConfig as loadLegacyConfig } from './social.js';
+const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
+const AI_CONFIG_PATH = path.join(DATA_DIR, '.local-ai-config.json');
+export async function loadAiConfig() {
+    try {
+        const raw = await fs.readFile(AI_CONFIG_PATH, 'utf-8');
+        const parsed = JSON.parse(raw);
+        return {
+            provider: parsed.provider === 'openai' || parsed.provider === 'ollama' ? parsed.provider : 'gemini',
+            apiKey: String(parsed.apiKey || ''),
+            model: String(parsed.model || ''),
+            baseUrl: String(parsed.baseUrl || ''),
+        };
+    }
+    catch {
+        const legacy = await loadLegacyConfig().catch(() => ({}));
+        return {
+            provider: 'gemini',
+            apiKey: process.env.GEMINI_API_KEY || legacy?.geminiApiKey || '',
+            model: 'gemini-2.5-flash',
+            baseUrl: '',
+        };
+    }
+}
+export async function saveAiConfig(patch) {
+    const cur = await loadAiConfig();
+    const next = {
+        provider: patch.provider === 'openai' || patch.provider === 'ollama' || patch.provider === 'gemini' ? patch.provider : cur.provider,
+        apiKey: typeof patch.apiKey === 'string' ? patch.apiKey.trim() : cur.apiKey,
+        model: typeof patch.model === 'string' ? patch.model.trim() : cur.model,
+        baseUrl: typeof patch.baseUrl === 'string' ? patch.baseUrl.trim() : cur.baseUrl,
+    };
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    await fs.writeFile(AI_CONFIG_PATH, JSON.stringify(next, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    return next;
+}
 function formatBytes(bytes) {
     if (!bytes || bytes <= 0)
         return '0 B';
@@ -12,295 +47,411 @@ function formatBytes(bytes) {
     const i = Math.floor(Math.log(bytes) / Math.log(1024));
     return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
 }
-export async function processAgentMessage(userMessage, history = [], lang = 'vi') {
-    const isVi = lang === 'vi';
-    const actions = [];
-    const lower = userMessage.toLowerCase().trim();
-    // Check for deterministic natural language intents first so it works instantaneously even without an API key
-    // 1. Launch app intent: "open <app>", "launch <app>", "start <app>"
-    const openAppMatch = userMessage.match(/^(?:open|launch|start|run)\s+(?:app\s+)?([a-zA-Z0-9 ._-]+)$/i);
-    if (openAppMatch) {
-        const target = openAppMatch[1].trim();
-        if (['gmail', 'mail'].includes(target.toLowerCase())) {
-            const res = await openExternalWebApp('gmail');
-            actions.push({ tool: 'openExternalWebApp', status: res.ok ? 'ok' : 'error', summary: res.message });
-            return { reply: `I've opened **Gmail** in your default browser.`, actions };
-        }
-        const res = await launchApplication(target);
-        actions.push({ tool: 'launchApplication', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return {
-            reply: res.ok
-                ? `Launched **${target}** on your Mac.`
-                : `I tried launching **${target}**, but macOS returned: \`${res.message}\``,
-            actions,
-        };
-    }
-    // 2. Quit / close app intent
-    const quitAppMatch = userMessage.match(/^(?:quit|close|exit)\s+(?:app\s+)?([a-zA-Z0-9 ._-]+)$/i);
-    if (quitAppMatch) {
-        const target = quitAppMatch[1].trim();
-        const res = await quitApplication(target);
-        actions.push({ tool: 'quitApplication', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return {
-            reply: res.ok ? `Sent a quit signal to **${target}**.` : `Could not quit **${target}**: ${res.message}`,
-            actions,
-        };
-    }
-    // 3. Kill PID intent
-    const killPidMatch = userMessage.match(/kill\s+(?:pid\s+)?(\d+)/i);
-    if (killPidMatch) {
-        const pid = parseInt(killPidMatch[1], 10);
-        const res = await killProcessByPid(pid, lower.includes('force') || lower.includes('-9'));
-        actions.push({ tool: 'killProcessByPid', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return {
-            reply: res.message,
-            actions,
-        };
-    }
-    // 4. Ping intent
-    const pingMatch = userMessage.match(/ping\s+([a-zA-Z0-9.-]+)/i);
-    if (pingMatch) {
-        const host = pingMatch[1];
-        const res = await runPingDiagnostic(host, 3);
-        actions.push({
-            tool: 'runPingDiagnostic',
-            status: res.ok ? 'ok' : 'error',
-            summary: `Ping ${host}: ${res.avgLatencyMs ? res.avgLatencyMs + ' ms avg' : 'failed'}`,
-        });
-        return {
-            reply: `### Ping Results for \`${host}\`\n- **Average Latency:** ${res.avgLatencyMs !== null ? `${res.avgLatencyMs} ms` : 'Unreachable'}\n\`\`\`\n${res.output.trim()}\n\`\`\``,
-            actions,
-        };
-    }
-    // 5. Flush DNS / Dark Mode / Audio mute quick system actions
-    if (lower.includes('flush dns')) {
-        const res = await runQuickSystemAction('flush_dns');
-        actions.push({ tool: 'runQuickSystemAction', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return { reply: res.message, actions };
-    }
-    if (lower.includes('dark mode')) {
-        const res = await runQuickSystemAction('toggle_dark_mode');
-        actions.push({ tool: 'runQuickSystemAction', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return { reply: res.message, actions };
-    }
-    if (lower.includes('unmute')) {
-        const res = await runQuickSystemAction('unmute_audio');
-        actions.push({ tool: 'runQuickSystemAction', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return { reply: res.message, actions };
-    }
-    if (lower.includes('mute')) {
-        const res = await runQuickSystemAction('mute_audio');
-        actions.push({ tool: 'runQuickSystemAction', status: res.ok ? 'ok' : 'error', summary: res.message });
-        return { reply: res.message, actions };
-    }
-    // 6. Create folder intent
-    const createFolderMatch = userMessage.match(/create\s+(?:a\s+)?folder\s+(?:named\s+|called\s+)?["']?([^"']+)["']?/i);
-    if (createFolderMatch) {
-        const rawName = createFolderMatch[1].trim();
-        const targetPath = rawName.startsWith('/') || rawName.startsWith('~')
-            ? rawName
-            : path.join(os.homedir(), 'Desktop', rawName);
-        const res = await createFolder(targetPath);
-        actions.push({ tool: 'createFolder', status: 'ok', summary: `Created ${res.path}` });
-        return {
-            reply: `Created folder at \`${res.path}\`.`,
-            actions,
-        };
-    }
-    // Gather live system context for AI or smart local responder
-    const [sys, procs, net] = await Promise.all([
-        getSystemSnapshot(),
-        getTopProcesses(10),
-        getNetworkOverview(),
-    ]);
-    const cfg = await loadConfig();
-    const apiKey = cfg.geminiApiKey || process.env.GEMINI_API_KEY;
-    // If Gemini API key is configured, call Gemini 2.5 Flash REST API directly with live system context
-    if (apiKey) {
-        try {
-            const systemContext = JSON.stringify({
+// ============================================================================
+// REAL DEVOPS SRE TOOL DEFINITIONS & EXECUTOR
+// ============================================================================
+const DEVOPS_TOOL_SCHEMAS = [
+    {
+        name: 'get_system_health',
+        description: 'Get live CPU load, RAM usage, Disk usage, Network traffic, Hostname, OS, and Uptime of this server.',
+        parameters: { type: 'object', properties: {} },
+    },
+    {
+        name: 'list_docker_containers',
+        description: 'List all Docker containers with their status, image, Compose project, network, CPU%, Memory usage, Network I/O, and Disk I/O.',
+        parameters: { type: 'object', properties: {} },
+    },
+    {
+        name: 'read_container_logs',
+        description: 'Read recent logs from a specific Docker container (by container name or ID) to diagnose errors, crashes, or warnings.',
+        parameters: {
+            type: 'object',
+            properties: {
+                container: { type: 'string', description: 'Container name or ID (e.g. hrm_backend_develop)' },
+                tail: { type: 'number', description: 'Number of log lines to fetch (default 60, max 200)' },
+                since: { type: 'string', description: 'Optional time window: 15m, 1h, 6h, 24h' },
+            },
+            required: ['container'],
+        },
+    },
+    {
+        name: 'analyze_http_traffic',
+        description: 'Analyze HTTP access logs of a Docker container to get total requests, 2xx/4xx/5xx error counts, avg/p95 latency, top endpoints, and suspicious scanner IPs.',
+        parameters: {
+            type: 'object',
+            properties: {
+                container: { type: 'string', description: 'Container name or ID' },
+                since: { type: 'string', description: 'Time window: 15m, 1h, 6h, 24h (default 24h)' },
+            },
+            required: ['container'],
+        },
+    },
+    {
+        name: 'get_container_metrics_7d',
+        description: 'Get 7-day SQLite historical CPU & RAM metrics (avg, peak, daily peaks) for a container or top containers summary.',
+        parameters: {
+            type: 'object',
+            properties: {
+                container: { type: 'string', description: 'Optional container name. If omitted, returns top containers summary.' },
+                range: { type: 'string', description: 'Time range: 1h, 6h, 24h, 7d (default 24h)' },
+            },
+        },
+    },
+    {
+        name: 'get_top_processes',
+        description: 'Get top OS processes consuming the most CPU and RAM.',
+        parameters: {
+            type: 'object',
+            properties: {
+                limit: { type: 'number', description: 'Max processes to return (default 10)' },
+            },
+        },
+    },
+    {
+        name: 'restart_docker_container',
+        description: 'Restart a Docker container by name or ID. Only call this when the user explicitly asks to restart a container.',
+        parameters: {
+            type: 'object',
+            properties: {
+                container: { type: 'string', description: 'Container name or ID' },
+            },
+            required: ['container'],
+        },
+    },
+];
+async function executeDevOpsTool(name, args, actions) {
+    try {
+        if (name === 'get_system_health') {
+            const sys = await getSystemSnapshot();
+            const d = sys.disks[0];
+            const result = {
                 hostname: sys.hostname,
                 platform: sys.platform,
                 arch: sys.arch,
-                cpu: {
-                    brand: sys.cpu.brand,
-                    cores: sys.cpu.cores,
-                    currentLoadPercent: sys.cpu.currentLoad,
-                },
-                memory: {
-                    total: formatBytes(sys.memory.total),
-                    used: formatBytes(sys.memory.used),
-                    usagePercent: sys.memory.usagePercent,
-                },
-                battery: sys.battery,
-                disks: sys.disks.map((d) => ({
-                    mount: d.mount,
-                    used: formatBytes(d.used),
-                    available: formatBytes(d.available),
-                    usePercent: d.usePercent,
-                })),
-                wifi: net.wifi,
-                topProcesses: procs.list.slice(0, 8),
-            }, null, 2);
+                uptimeHours: Math.round((sys.uptime / 3600) * 10) / 10,
+                cpuBrand: sys.cpu.brand,
+                cpuCores: sys.cpu.cores,
+                cpuLoadPct: sys.cpu.currentLoad,
+                ramUsed: formatBytes(sys.memory.used),
+                ramTotal: formatBytes(sys.memory.total),
+                ramPct: sys.memory.usagePercent,
+                diskMount: d?.mount || '/',
+                diskUsed: d ? formatBytes(d.used) : 'N/A',
+                diskTotal: d ? formatBytes(d.size) : 'N/A',
+                diskPct: d?.usePercent ?? 0,
+                netRxSec: formatBytes(sys.networkTraffic.rxSec) + '/s',
+                netTxSec: formatBytes(sys.networkTraffic.txSec) + '/s',
+            };
             actions.push({
-                tool: 'getSystemTelemetry',
+                tool: 'get_system_health',
                 status: 'ok',
-                summary: `Inspected CPU (${sys.cpu.currentLoad}%), RAM (${sys.memory.usagePercent}%), Wi-Fi (${net.wifi.ssid || 'N/A'})`,
+                summary: `${sys.hostname}: CPU ${sys.cpu.currentLoad}%, RAM ${sys.memory.usagePercent}%, Disk ${d?.usePercent ?? 0}%`,
             });
-            const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [
-                        ...history.slice(-6).map((h) => ({
-                            role: h.role === 'assistant' ? 'model' : 'user',
-                            parts: [{ text: h.content }],
-                        })),
-                        {
-                            role: 'user',
-                            parts: [
-                                {
-                                    text: `You are "SmartMac Agent", a local system administrator AI assistant running directly on the user's computer (${isVi ? 'Respond in Vietnamese' : 'Respond in English'}).
-Current live system telemetry:
-${systemContext}
-
-Answer the user's request concisely with helpful markdown formatting.
-User request: ${userMessage}`,
-                                },
-                            ],
-                        },
-                    ],
-                }),
+            return result;
+        }
+        if (name === 'list_docker_containers') {
+            const docker = await listLocalDockerContainers();
+            const containers = docker.containers.map((c) => ({
+                id: c.id.slice(0, 12),
+                name: c.name,
+                state: c.state,
+                status: c.status,
+                image: c.image,
+                composeProject: c.composeProject,
+                networks: c.networks,
+                cpu: c.cpuPercent,
+                mem: c.memUsage,
+                memPct: c.memPercent,
+                netIO: c.netIO,
+                ports: c.ports,
+            }));
+            const running = containers.filter((c) => c.state === 'running').length;
+            actions.push({
+                tool: 'list_docker_containers',
+                status: docker.available ? 'ok' : 'error',
+                summary: `${running}/${containers.length} containers running, ${docker.images.length} images`,
             });
-            const geminiJson = await geminiRes.json();
-            const textReply = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (textReply) {
-                return {
-                    reply: textReply,
-                    actions,
-                };
+            return { available: docker.available, total: containers.length, running, containers };
+        }
+        if (name === 'read_container_logs') {
+            const target = String(args.container || '').trim();
+            const tail = Math.min(Math.max(Number(args.tail) || 60, 10), 200);
+            const since = args.since ? String(args.since) : undefined;
+            const res = await getLocalDockerLogs(target, { tail, since, timestamps: true });
+            actions.push({
+                tool: 'read_container_logs',
+                status: res.ok ? 'ok' : 'error',
+                summary: `${target}: ${res.lines.length} log lines`,
+                args: { container: target, tail, since },
+            });
+            return { ok: res.ok, container: target, lineCount: res.lines.length, logs: res.lines.slice(-100).join('\n').slice(-12000) };
+        }
+        if (name === 'analyze_http_traffic') {
+            const target = String(args.container || '').trim();
+            const since = String(args.since || '24h');
+            const res = await analyzeContainerHttpLogs(target, { since, tail: 2000 });
+            actions.push({
+                tool: 'analyze_http_traffic',
+                status: res.ok ? 'ok' : 'error',
+                summary: `${target}: ${res.totalRequests} reqs, ${res.errorRatePct}% errors, avg ${res.avgDurationMs}ms`,
+                args: { container: target, since },
+            });
+            return {
+                ok: res.ok,
+                totalRequests: res.totalRequests,
+                statusBuckets: res.statusBuckets,
+                errorRatePct: res.errorRatePct,
+                avgDurationMs: res.avgDurationMs,
+                p95DurationMs: res.p95DurationMs,
+                topEndpoints: res.topEndpoints.slice(0, 12),
+                suspiciousIps: res.topIps.filter((i) => i.suspicious).slice(0, 8),
+                topIps: res.topIps.slice(0, 8),
+            };
+        }
+        if (name === 'get_container_metrics_7d') {
+            const range = String(args.range || '24h');
+            if (args.container) {
+                const res = await getContainerMetricsHistory(String(args.container), range);
+                actions.push({
+                    tool: 'get_container_metrics_7d',
+                    status: 'ok',
+                    summary: `${args.container} (${range}): avg CPU ${res.stats.avgCpu}%, peak ${res.stats.peakCpu}%`,
+                });
+                return { container: args.container, range, stats: res.stats, dailyBars: res.dailyBars };
             }
+            const sum = await getDockerMetricsSummary(range);
+            actions.push({
+                tool: 'get_container_metrics_7d',
+                status: 'ok',
+                summary: `Top containers summary (${range}): ${sum.containers.length} containers`,
+            });
+            return sum;
+        }
+        if (name === 'get_top_processes') {
+            const limit = Math.min(Math.max(Number(args.limit) || 10, 3), 25);
+            const procs = await getTopProcesses(limit);
+            actions.push({
+                tool: 'get_top_processes',
+                status: 'ok',
+                summary: `Top ${procs.list.length} OS processes`,
+            });
+            return procs.list.map((p) => ({ pid: p.pid, name: p.name, cpuPct: p.cpu, memPct: p.mem }));
+        }
+        if (name === 'restart_docker_container') {
+            const target = String(args.container || '').trim();
+            const res = await runLocalDockerAction(target, 'restart');
+            actions.push({
+                tool: 'restart_docker_container',
+                status: res.ok ? 'ok' : 'error',
+                summary: `Restart ${target}: ${res.ok ? 'OK' : res.output}`,
+            });
+            return res;
+        }
+        return { error: `Unknown tool: ${name}` };
+    }
+    catch (err) {
+        actions.push({ tool: name, status: 'error', summary: err?.message || 'Tool failed' });
+        return { error: err?.message || 'Tool execution error' };
+    }
+}
+// ============================================================================
+// PROVIDER 1: GOOGLE GEMINI (NATIVE FUNCTION CALLING)
+// ============================================================================
+async function runGeminiToolLoop(config, systemPrompt, userMessage, history, actions) {
+    const model = config.model || 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+    const contents = [
+        ...history.slice(-8).map((h) => ({
+            role: h.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: h.content }],
+        })),
+        { role: 'user', parts: [{ text: userMessage }] },
+    ];
+    const tools = [{ functionDeclarations: DEVOPS_TOOL_SCHEMAS }];
+    for (let round = 0; round < 4; round++) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                tools,
+                generationConfig: { temperature: 0.25 },
+            }),
+            signal: AbortSignal.timeout(30000),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
+        }
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const fnCalls = parts.filter((p) => p.functionCall);
+        if (fnCalls.length === 0) {
+            const text = parts.map((p) => p.text || '').join('').trim();
+            return text || 'Không nhận được phản hồi từ Gemini.';
+        }
+        contents.push({ role: 'model', parts });
+        const fnResponses = [];
+        for (const fcPart of fnCalls) {
+            const fc = fcPart.functionCall;
+            const toolResult = await executeDevOpsTool(fc.name, fc.args || {}, actions);
+            fnResponses.push({
+                functionResponse: {
+                    name: fc.name,
+                    response: { result: toolResult },
+                },
+            });
+        }
+        contents.push({ role: 'user', parts: fnResponses });
+    }
+    return 'Đã hoàn tất phân tích công cụ (vượt giới hạn 4 vòng gọi tool).';
+}
+// ============================================================================
+// PROVIDER 2 & 3: OPENAI-COMPATIBLE (OpenAI / DeepSeek / Groq / Ollama)
+// ============================================================================
+async function runOpenAiCompatibleToolLoop(config, systemPrompt, userMessage, history, actions) {
+    const isOllama = config.provider === 'ollama';
+    const baseUrl = (config.baseUrl || (isOllama ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1')).replace(/\/$/, '');
+    const model = config.model || (isOllama ? 'qwen2.5:7b' : 'gpt-4o-mini');
+    const messages = [
+        { role: 'system', content: systemPrompt },
+        ...history.slice(-8).map((h) => ({ role: h.role, content: h.content })),
+        { role: 'user', content: userMessage },
+    ];
+    const tools = DEVOPS_TOOL_SCHEMAS.map((t) => ({
+        type: 'function',
+        function: t,
+    }));
+    const headers = { 'Content-Type': 'application/json' };
+    if (config.apiKey)
+        headers['Authorization'] = `Bearer ${config.apiKey}`;
+    for (let round = 0; round < 4; round++) {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                model,
+                messages,
+                tools,
+                temperature: 0.25,
+            }),
+            signal: AbortSignal.timeout(45000),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data?.error?.message || `LLM HTTP ${res.status}`);
+        }
+        const msg = data?.choices?.[0]?.message;
+        const toolCalls = msg?.tool_calls || [];
+        if (toolCalls.length === 0) {
+            return String(msg?.content || '').trim() || 'Không nhận được phản hồi từ LLM.';
+        }
+        messages.push(msg);
+        for (const tc of toolCalls) {
+            let parsedArgs = {};
+            try {
+                parsedArgs = typeof tc.function?.arguments === 'string' ? JSON.parse(tc.function.arguments) : tc.function?.arguments || {};
+            }
+            catch {
+                parsedArgs = {};
+            }
+            const toolResult = await executeDevOpsTool(tc.function?.name || '', parsedArgs, actions);
+            messages.push({
+                role: 'tool',
+                tool_call_id: tc.id,
+                content: JSON.stringify(toolResult),
+            });
+        }
+    }
+    return 'Đã hoàn tất phân tích công cụ (vượt giới hạn 4 vòng gọi tool).';
+}
+// ============================================================================
+// MAIN ENTRYPOINT
+// ============================================================================
+export async function processAgentMessage(userMessage, history = [], lang = 'vi', overrideConfig) {
+    const isVi = lang === 'vi';
+    const actions = [];
+    const localConfig = await loadAiConfig();
+    const config = overrideConfig && (overrideConfig.apiKey || overrideConfig.provider === 'ollama')
+        ? {
+            provider: overrideConfig.provider || localConfig.provider,
+            apiKey: overrideConfig.apiKey || localConfig.apiKey,
+            model: overrideConfig.model || localConfig.model,
+            baseUrl: overrideConfig.baseUrl || localConfig.baseUrl,
+        }
+        : localConfig;
+    const hasLlmConfigured = (config.provider === 'ollama' && Boolean(config.baseUrl || config.model)) ||
+        Boolean(config.apiKey && config.apiKey.length >= 8);
+    const systemPrompt = isVi
+        ? `Bạn là **SmartMac DevOps SRE AI** — kỹ sư hệ thống chuyên sâu đang chạy trực tiếp trên máy chủ của người dùng.
+Nguyên tắc bắt buộc:
+1. LUÔN gọi các tool thật (\`get_system_health\`, \`list_docker_containers\`, \`read_container_logs\`, \`analyze_http_traffic\`, \`get_container_metrics_7d\`, \`get_top_processes\`) để lấy số liệu thực tế trước khi trả lời — KHÔNG bao giờ bịa số liệu.
+2. Trả lời bằng **Tiếng Việt** rõ ràng, ngắn gọn, dùng Markdown đẹp (tiêu đề \`###\`, danh sách có in đậm, bảng Markdown khi so sánh nhiều container/endpoint, code block khi gợi ý lệnh).
+3. Khi thấy lỗi 4xx/5xx, IP quét lỗ hổng, container dừng bất thường, hoặc CPU/RAM cao: hãy chỉ rõ **nguyên nhân gốc** và **hành động khuyến nghị**.
+4. Chỉ gọi \`restart_docker_container\` khi người dùng yêu cầu rõ ràng.`
+        : `You are **SmartMac DevOps SRE AI**, an expert site reliability engineer running directly on the user's server.
+Rules:
+1. ALWAYS call real tools (\`get_system_health\`, \`list_docker_containers\`, \`read_container_logs\`, \`analyze_http_traffic\`, \`get_container_metrics_7d\`, \`get_top_processes\`) to inspect live data before answering. Never fabricate metrics.
+2. Format answers cleanly in Markdown (headings, bold metrics, compact tables for containers/endpoints, fenced code blocks for commands).
+3. Highlight root causes and actionable fixes for high CPU/RAM, stopped containers, or 4xx/5xx spikes.
+4. Only call \`restart_docker_container\` when explicitly requested.`;
+    // 1. REAL LLM WITH TOOL CALLING
+    if (hasLlmConfigured) {
+        try {
+            const reply = config.provider === 'gemini'
+                ? await runGeminiToolLoop(config, systemPrompt, userMessage, history, actions)
+                : await runOpenAiCompatibleToolLoop(config, systemPrompt, userMessage, history, actions);
+            const label = `${config.provider.toUpperCase()} • ${config.model || (config.provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini')}`;
+            return { reply, actions, poweredBy: label };
         }
         catch (err) {
-            actions.push({
-                tool: 'geminiModelFallback',
-                status: 'error',
-                summary: `Gemini API warning (${err.message}), using built-in local intelligence`,
-            });
+            return {
+                reply: isVi
+                    ? `### Lỗi kết nối LLM (${config.provider.toUpperCase()})\n\n\`${err?.message || 'Unknown error'}\`\n\nVui lòng bấm biểu tượng **⚙️ Cài đặt AI** ở góc trên khung chat để kiểm tra lại API Key hoặc Model.`
+                    : `### LLM Connection Error (${config.provider.toUpperCase()})\n\n\`${err?.message || 'Unknown error'}\`\n\nClick the **⚙️ AI Settings** icon above to verify your API Key or Model.`,
+                actions,
+                poweredBy: 'Error',
+            };
         }
     }
-    // Built-in Local Intelligence Engine (works 100% offline with zero API keys required)
-    if (lower.includes('cpu') || lower.includes('ram') || lower.includes('memory') || lower.includes('status') || lower.includes('health') || lower.includes('system') || lower.includes('gpu') || lower.includes('battery')) {
-        actions.push({
-            tool: 'getSystemSnapshot',
-            status: 'ok',
-            summary: `Read live CPU (${sys.cpu.currentLoad}%), RAM (${sys.memory.usagePercent}%), Disk & Battery`,
-        });
-        const disk = sys.disks[0];
-        return {
-            reply: `### Live Mac Health Report (\`${sys.hostname}\`)
-- **Processor:** ${sys.cpu.brand} (${sys.cpu.cores} cores) — **${sys.cpu.currentLoad}%** load (${sys.cpu.loadUser}% user / ${sys.cpu.loadSystem}% sys)
-- **Memory (RAM):** **${formatBytes(sys.memory.used)}** / ${formatBytes(sys.memory.total)} (**${sys.memory.usagePercent}%** active)
-- **GPU:** ${sys.gpu.map((g) => g.model).join(', ')}
-- **Battery:** ${sys.battery.hasBattery ? `**${sys.battery.percent}%** (${sys.battery.isCharging ? 'Charging' : sys.battery.acConnected ? 'AC Power' : 'On Battery'})` : 'AC Power'}
-- **Primary Disk (\`${disk?.mount || '/'}\`):** ${disk ? `${formatBytes(disk.used)} used of ${formatBytes(disk.size)} (**${disk.usePercent}%**)` : 'N/A'}
-- **Top CPU Process:** \`${procs.list[0]?.name || 'None'}\` (PID ${procs.list[0]?.pid || 0} at ${procs.list[0]?.cpu || 0}% CPU)`,
-            actions,
-        };
+    // 2. FALLBACK WHEN NO API KEY IS SET YET (Clean live DevOps snapshot + setup tip)
+    const lower = userMessage.toLowerCase();
+    const [sys, docker] = await Promise.all([
+        executeDevOpsTool('get_system_health', {}, actions),
+        executeDevOpsTool('list_docker_containers', {}, actions),
+    ]);
+    if (lower.includes('http') || lower.includes('4xx') || lower.includes('5xx') || lower.includes('log') || lower.includes('lỗi')) {
+        const firstBackend = (docker.containers || []).find((c) => c.state === 'running' && /(backend|api|nginx|web|app)/i.test(c.name)) ||
+            (docker.containers || []).find((c) => c.state === 'running');
+        if (firstBackend) {
+            const http = await executeDevOpsTool('analyze_http_traffic', { container: firstBackend.name, since: '24h' }, actions);
+            const topEpRows = (http.topEndpoints || [])
+                .slice(0, 5)
+                .map((e) => `| \`${e.method} ${e.path}\` | ${e.count} | ${e.avgMs ?? '—'}ms | ${e.err4xx}/${e.err5xx} |`)
+                .join('\n');
+            return {
+                reply: isVi
+                    ? `### Phân tích HTTP nhanh — \`${firstBackend.name}\`\n\n- **Tổng request (24h):** **${http.totalRequests}** (Lỗi: **${http.errorRatePct}%**)\n- **Độ trễ:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n- **IP nghi vấn quét bot:** **${http.suspiciousIps?.length || 0}**\n\n${topEpRows
+                        ? `| Endpoint | Calls | Avg | 4xx/5xx |\n| :--- | :---: | :---: | :---: |\n${topEpRows}\n\n`
+                        : ''}> Bấm biểu tượng **⚙️** ở góc trên để thêm **Gemini API Key miễn phí** (hoặc OpenAI / Ollama) cho AI tự đọc log & phân tích chuyên sâu mọi câu hỏi tự nhiên!`
+                    : `### Quick HTTP Analysis — \`${firstBackend.name}\`\n\n- **Total Requests (24h):** **${http.totalRequests}** (Error Rate: **${http.errorRatePct}%**)\n- **Latency:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n\n> Click **⚙️** above to add a free **Gemini API Key** (or OpenAI / Ollama) to enable full AI SRE reasoning!`,
+                actions,
+                poweredBy: 'Built-in DevOps Inspector (No LLM Key)',
+            };
+        }
     }
-    if (lower.includes('process') || lower.includes('running') || lower.includes('app') || lower.includes('slow') || lower.includes('hog')) {
-        actions.push({
-            tool: 'getTopProcesses',
-            status: 'ok',
-            summary: `Analyzed ${procs.all} processes (${procs.running} running)`,
-        });
-        const topLines = procs.list
-            .slice(0, 8)
-            .map((p, idx) => `${idx + 1}. **${p.name}** (PID \`${p.pid}\`) — **${p.cpu}%** CPU | **${p.mem}%** RAM`)
-            .join('\n');
-        return {
-            reply: `### Top Active Processes (${procs.all} total)\n${topLines}\n\n*Tip: Type \`kill <PID>\` or \`quit <App Name>\` to stop any resource-heavy application.*`,
-            actions,
-        };
-    }
-    if (lower.includes('wifi') || lower.includes('wi-fi') || lower.includes('network') || lower.includes('ip') || lower.includes('internet')) {
-        actions.push({
-            tool: 'getNetworkOverview',
-            status: 'ok',
-            summary: `Checked Wi-Fi (${net.wifi.ssid || 'Off'}) & interfaces`,
-        });
-        const activeIfaces = net.interfaces
-            .filter((i) => i.ip4 && !i.internal)
-            .map((i) => `- **${i.iface}** (${i.type || 'net'}): IPv4 \`${i.ip4}\` | MAC \`${i.mac}\``)
-            .join('\n');
-        return {
-            reply: `### Wi-Fi & Network Summary
-- **Wi-Fi Status:** ${net.wifi.enabled ? 'Enabled' : 'Disabled'} — SSID: **${net.wifi.ssid || 'Not connected'}**
-- **Default Gateway:** \`${net.defaultGateway || 'N/A'}\`
-- **DNS Servers:** ${net.dnsServers.map((d) => `\`${d}\``).join(', ') || 'Auto'}
-- **Throughput:** ↓ ${formatBytes(sys.networkTraffic.rxSec)}/s | ↑ ${formatBytes(sys.networkTraffic.txSec)}/s
-${activeIfaces ? `\n**Active Interfaces:**\n${activeIfaces}` : ''}
-
-*Tip: Type \`ping 1.1.1.1\` or \`flush dns\` to test or reset connectivity.*`,
-            actions,
-        };
-    }
-    if (lower.includes('file') || lower.includes('folder') || lower.includes('desktop') || lower.includes('download')) {
-        const targetDir = lower.includes('download')
-            ? path.join(os.homedir(), 'Downloads')
-            : lower.includes('desktop')
-                ? path.join(os.homedir(), 'Desktop')
-                : os.homedir();
-        const dirData = await listDirectory(targetDir, false);
-        actions.push({
-            tool: 'listDirectory',
-            status: 'ok',
-            summary: `Listed ${dirData.entries.length} items in ${dirData.currentPath}`,
-        });
-        const sample = dirData.entries
-            .slice(0, 10)
-            .map((e) => `- ${e.isDirectory ? '[DIR]' : '[FILE]'} **${e.name}** ${e.isDirectory ? '' : `(${formatBytes(e.size)})`}`)
-            .join('\n');
-        return {
-            reply: `### Contents of \`${dirData.currentPath}\` (${dirData.entries.length} items)\n${sample || '_Empty directory_'}\n\n*You can browse, preview, edit, or move files to Trash in the **Files & Folders** tab.*`,
-            actions,
-        };
-    }
-    if (lower.includes('gmail') || lower.includes('email') || lower.includes('mail')) {
-        const gmailData = await fetchGmailMessages(5);
-        actions.push({
-            tool: 'fetchGmailStatus',
-            status: 'ok',
-            summary: `Gmail (${gmailData.mode})`,
-        });
-        const mailLines = gmailData.messages
-            .slice(0, 5)
-            .map((m) => `- **${m.subject}** — _${m.from}_`)
-            .join('\n');
-        return {
-            reply: `### Gmail Status
-- **Account:** ${gmailData.email || 'Not signed in'} (${gmailData.connected ? 'Connected via OAuth2' : 'Sign in via OAuth2 in the Gmail tab'})
-${mailLines || '_No messages loaded yet. Please sign in with Google OAuth2 in the Gmail tab._'}`,
-            actions,
-        };
-    }
-    // Default comprehensive overview + command cheat sheet
-    actions.push({
-        tool: 'getSystemSnapshot',
-        status: 'ok',
-        summary: `System ready — CPU ${sys.cpu.currentLoad}%, RAM ${sys.memory.usagePercent}%`,
-    });
+    const topContainers = (docker.containers || [])
+        .filter((c) => c.state === 'running')
+        .slice(0, 6)
+        .map((c) => `| \`${c.name}\` | ${c.cpu} | ${c.mem.split('/')[0]?.trim() || c.mem} | ${c.status} |`)
+        .join('\n');
     return {
-        reply: `I'm your **Local Mac Housework Agent** running on \`${sys.hostname}\` (**${sys.cpu.brand}**, CPU **${sys.cpu.currentLoad}%**, RAM **${sys.memory.usagePercent}%**).
-
-Here are some things you can ask me to do right now:
-- **System & Hardware:** \`check system health\`, \`toggle dark mode\`, \`mute audio\`, \`unmute audio\`
-- **Apps & Processes:** \`show top processes\`, \`open Safari\`, \`open Calculator\`, \`quit Notes\`, \`kill 1234\`
-- **Wi-Fi & Network:** \`check wifi status\`, \`ping google.com\`, \`flush dns\`
-- **Files & Folders:** \`show my desktop files\`, \`show downloads\`, \`create folder MyProject\`
-- **Gmail & Facebook:** \`check my gmail and facebook\`, \`open gmail\`, \`open facebook\`, \`open messenger\`
-
-*(Optional: Add a \`GEMINI_API_KEY\` in the **Settings / Social Hub** tab to unlock full open-ended Gemini 2.5 reasoning on top of your live system tools!)*`,
+        reply: isVi
+            ? `### Trạng thái Máy chủ \`${sys.hostname}\`\n\n- **CPU:** **${sys.cpuLoadPct}%** (${sys.cpuBrand} • ${sys.cpuCores} cores)\n- **RAM:** **${sys.ramUsed} / ${sys.ramTotal}** (**${sys.ramPct}%**)\n- **Ổ cứng (\`${sys.diskMount}\`):** **${sys.diskUsed} / ${sys.diskTotal}** (**${sys.diskPct}%**)\n- **Docker:** **${docker.running}/${docker.total}** container đang chạy\n\n${topContainers
+                ? `| Container | CPU | RAM | Trạng thái |\n| :--- | :---: | :---: | :--- |\n${topContainers}\n\n`
+                : ''}> **Chế độ AI thật chưa bật:** Bấm icon **⚙️** ở góc trên phải khung chat để dán **Gemini API Key miễn phí** (lấy tại aistudio.google.com) hoặc **OpenAI / Ollama** — AI sẽ tự gọi tool đọc log, phân tích lỗi 500/401, tìm nguyên nhân gốc & tư vấn DevOps thực thụ!`
+            : `### Server Health \`${sys.hostname}\`\n\n- **CPU:** **${sys.cpuLoadPct}%** (${sys.cpuBrand} • ${sys.cpuCores} cores)\n- **RAM:** **${sys.ramUsed} / ${sys.ramTotal}** (**${sys.ramPct}%**)\n- **Disk (\`${sys.diskMount}\`):** **${sys.diskUsed} / ${sys.diskTotal}** (**${sys.diskPct}%**)\n- **Docker:** **${docker.running}/${docker.total}** running\n\n> **Full LLM Mode not configured yet:** Click **⚙️** above to add a free **Gemini API Key**, **OpenAI**, or **Ollama** so the AI can call live DevOps tools and reason over your logs!`,
         actions,
+        poweredBy: 'Built-in DevOps Inspector (No LLM Key)',
     };
 }

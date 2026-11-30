@@ -1150,8 +1150,14 @@ app.post('/api/agent/config', async (req, res) => {
 
 app.post('/api/agent/chat', async (req, res) => {
   try {
-    const { message, history, lang, _masterAiConfig } = req.body;
-    const result = await processAgentMessage(message || '', history || [], lang || 'vi', _masterAiConfig);
+    const { message, history, lang, targetContainer, _masterAiConfig } = req.body;
+    const result = await processAgentMessage(
+      message || '',
+      history || [],
+      lang || 'vi',
+      _masterAiConfig,
+      targetContainer
+    );
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

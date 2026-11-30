@@ -1548,7 +1548,14 @@ export default function App() {
             </React.Fragment>
           </main>
 
-          {agentOpen && <AIAgentDrawer lang={lang} onClose={() => setAgentOpen(false)} onToast={showToast} />}
+          {agentOpen && (
+            <AIAgentDrawer
+              lang={lang}
+              activeNodeId={activeNodeId}
+              onClose={() => setAgentOpen(false)}
+              onToast={showToast}
+            />
+          )}
         </div>
 
         {/* MOBILE BOTTOM NAVIGATION BAR (Thumb-friendly native app feel on iPhone / Android) */}

@@ -11,6 +11,9 @@ import {
   Trash2,
   Terminal,
   KeyRound,
+  Maximize2,
+  Minimize2,
+  Box,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
 
@@ -247,14 +250,58 @@ function MarkdownContent({ text }: { text: string }) {
 
 export function AIAgentDrawer({
   lang,
+  activeNodeId,
   onClose,
   onToast,
 }: {
   lang: Lang;
+  activeNodeId: string;
   onClose: () => void;
   onToast: (m: string, type?: 'ok' | 'err') => void;
 }) {
   const isVi = lang === 'vi';
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('smartmac_ai_width'));
+    return Number.isFinite(saved) && saved >= 360 && saved <= 860 ? saved : 440;
+  });
+  const [isResizing, setIsResizing] = useState(false);
+  const [containers, setContainers] = useState<Array<{ id: string; name: string; state: string }>>([]);
+  const [targetContainer, setTargetContainer] = useState<string>('');
+
+  useEffect(() => {
+    localStorage.setItem('smartmac_ai_width', String(drawerWidth));
+  }, [drawerWidth]);
+
+  useEffect(() => {
+    if (!isResizing) return;
+    const onMove = (e: MouseEvent) => {
+      const next = Math.max(360, Math.min(860, window.innerWidth - e.clientX));
+      setDrawerWidth(next);
+    };
+    const onUp = () => setIsResizing(false);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isResizing]);
+
+  useEffect(() => {
+    setTargetContainer('');
+    fetch(`/api/cluster/nodes/${encodeURIComponent(activeNodeId || 'local')}/docker`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.containers)) {
+          setContainers(d.containers.map((c: any) => ({ id: c.id, name: c.name, state: c.state })));
+        }
+      })
+      .catch(() => {});
+  }, [activeNodeId]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
@@ -333,6 +380,7 @@ export function AIAgentDrawer({
         body: JSON.stringify({
           message: prompt,
           lang,
+          targetContainer: targetContainer || undefined,
           history: nextHistory.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
@@ -369,7 +417,20 @@ export function AIAgentDrawer({
       ];
 
   return (
-    <aside className="w-full sm:w-[440px] max-w-full bg-white border-l border-slate-200 flex flex-col h-[calc(100vh-4rem)] shrink-0 shadow-2xl z-30">
+    <aside
+      style={{ width: drawerWidth }}
+      className="relative max-w-[95vw] bg-white border-l border-slate-200 flex flex-col h-[calc(100vh-4rem)] shrink-0 shadow-2xl z-30"
+    >
+      {/* Draggable Left-Edge Resize Handle */}
+      <div
+        onMouseDown={() => setIsResizing(true)}
+        onDoubleClick={() => setDrawerWidth(440)}
+        title={isVi ? 'Kéo để phóng to / thu nhỏ khung AI (nhấp đúp để đặt lại)' : 'Drag to resize AI panel (double-click to reset)'}
+        className={`hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize z-40 transition-colors ${
+          isResizing ? 'bg-[#F26522]' : 'hover:bg-[#F26522]/60'
+        }`}
+      />
+
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-[#1B2537] text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -397,6 +458,13 @@ export function AIAgentDrawer({
 
         <div className="flex items-center gap-1 shrink-0">
           <button
+            onClick={() => setDrawerWidth((w) => (w >= 680 ? 440 : 720))}
+            className="hidden sm:flex p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            title={drawerWidth >= 680 ? (isVi ? 'Thu nhỏ khung chat' : 'Restore width') : isVi ? 'Mở rộng khung chat' : 'Expand width'}
+          >
+            {drawerWidth >= 680 ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+          <button
             onClick={() => setShowSettings((v) => !v)}
             className={`p-1.5 rounded-lg transition cursor-pointer ${
               showSettings ? 'bg-[#F26522] text-white' : 'text-slate-300 hover:text-white hover:bg-white/10'
@@ -419,6 +487,29 @@ export function AIAgentDrawer({
             <X className="w-4 h-4" />
           </button>
         </div>
+      </div>
+
+      {/* Target Scope Picker: Specific Container OR Entire VM */}
+      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0">
+          <Box className="w-3.5 h-3.5 text-[#F26522]" />
+          <span>{isVi ? 'Phạm vi:' : 'Scope:'}</span>
+        </span>
+        <select
+          value={targetContainer}
+          onChange={(e) => setTargetContainer(e.target.value)}
+          className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#F26522]"
+        >
+          <option value="">
+            {isVi ? `🖥️ Toàn bộ VM (${containers.length} containers)` : `🖥️ Entire VM (${containers.length} containers)`}
+          </option>
+          {containers.map((c) => (
+            <option key={c.id} value={c.name}>
+              {c.state === 'running' ? '● ' : '○ '}
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Inline AI Provider Config Panel */}

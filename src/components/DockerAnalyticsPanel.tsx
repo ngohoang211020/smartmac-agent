@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   BarChart3,
   Globe,
   RefreshCw,
@@ -10,6 +9,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Zap,
+  Activity,
 } from 'lucide-react';
 import type { Lang } from '../i18n';
 
@@ -46,15 +47,34 @@ interface SummaryContainer {
   samples: number;
 }
 
+interface HttpTimelinePoint {
+  label: string;
+  ok2xx: number;
+  warn4xx: number;
+  err5xx: number;
+  total: number;
+  rpm: number;
+  avgMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  hasDowntime: boolean;
+}
+
 interface HttpAnalyticsData {
   ok: boolean;
   scannedLines?: number;
   totalRequests: number;
   statusBuckets: { s2xx: number; s3xx: number; s4xx: number; s5xx: number };
   avgDurationMs: number;
+  p50DurationMs: number;
   p95DurationMs: number;
+  p99DurationMs: number;
+  throughputRpm: number;
+  availabilityPct: number;
+  downtimeMinutes: number;
   errorRatePct: number;
-  timeline: Array<{ label: string; ok2xx: number; warn4xx: number; err5xx: number; avgMs: number }>;
+  timeline: HttpTimelinePoint[];
   topEndpoints: Array<{
     method: string;
     path: string;
@@ -65,104 +85,239 @@ interface HttpAnalyticsData {
     err5xx: number;
   }>;
   topIps: Array<{ ip: string; count: number; err4xx: number; err5xx: number; suspicious: boolean }>;
-  recentRequests: Array<{ ts: number; method: string; path: string; status: number; durationMs: number | null; ip: string }>;
 }
 
-function SvgLineChart({
-  points,
-  valueKey,
-  color,
-  unit,
-  title,
-}: {
-  points: Array<{ label: string; [k: string]: any }>;
-  valueKey: string;
+/** Smooth cubic bezier path generator (Grafana / Datadog style) */
+function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
+  if (coords.length === 0) return '';
+  if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[Math.max(0, i - 1)];
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    const p3 = coords[Math.min(coords.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+interface SeriesDef {
+  key: string;
+  label: string;
   color: string;
-  unit: string;
+  fill?: boolean;
+}
+
+/** Grafana-Style Multi-Series Time-Series Chart with Interactive Hover Crosshair */
+function ObservabilityChart({
+  title,
+  subtitle,
+  points,
+  series,
+  unit,
+  emptyText,
+}: {
   title: string;
+  subtitle?: string;
+  points: Array<{ label: string; [k: string]: any }>;
+  series: SeriesDef[];
+  unit: string;
+  emptyText: string;
 }) {
-  const width = 540;
-  const height = 160;
-  const padX = 36;
-  const padY = 18;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const width = 560;
+  const height = 170;
+  const padL = 42;
+  const padR = 14;
+  const padT = 14;
+  const padB = 22;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
 
   if (!points || points.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="text-xs font-extrabold text-slate-800 mb-2">{title}</div>
-        <div className="h-36 flex items-center justify-center text-xs text-slate-400">
-          Chưa đủ dữ liệu mẫu (hệ thống tự ghi mẫu mỗi 60 giây)
-        </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div className="text-xs font-extrabold text-slate-900">{title}</div>
+        {subtitle && <div className="text-[11px] text-slate-400 mt-0.5">{subtitle}</div>}
+        <div className="h-40 flex items-center justify-center text-xs text-slate-400">{emptyText}</div>
       </div>
     );
   }
 
-  const values = points.map((p) => Number(p[valueKey]) || 0);
-  const maxVal = Math.max(1, ...values) * 1.15;
-  const innerW = width - padX * 2;
-  const innerH = height - padY * 2;
+  let maxVal = 1;
+  for (const s of series) {
+    for (const p of points) {
+      const v = Number(p[s.key]) || 0;
+      if (v > maxVal) maxVal = v;
+    }
+  }
+  maxVal = maxVal * 1.15;
 
-  const coords = values.map((v, i) => {
-    const x = padX + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
-    const y = padY + innerH - (v / maxVal) * innerH;
-    return { x, y, v, label: points[i].label };
-  });
+  const getX = (i: number) =>
+    padL + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
+  const getY = (v: number) => padT + innerH - (Math.max(0, v) / maxVal) * innerH;
 
-  const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padY + innerH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padY + innerH).toFixed(1)} Z`;
-  const gradId = `grad-${valueKey}-${color.replace(/[^a-zA-Z0-9]/g, '')}`;
-
-  const yTicks = [0, 0.5, 1].map((ratio) => ({
-    y: padY + innerH - ratio * innerH,
-    label: `${Math.round(maxVal * ratio * 10) / 10}${unit}`,
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => ({
+    y: padT + innerH - r * innerH,
+    label: `${Math.round(maxVal * r * 10) / 10}${unit}`,
   }));
 
-  const firstLabel = points[0]?.label || '';
-  const midLabel = points[Math.floor(points.length / 2)]?.label || '';
-  const lastLabel = points[points.length - 1]?.label || '';
+  const activePoint = hoverIdx !== null ? points[hoverIdx] : points[points.length - 1];
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs font-extrabold text-slate-900">{title}</span>
-        <span className="text-[11px] font-mono font-bold" style={{ color }}>
-          Now: {values[values.length - 1]}
-          {unit}
-        </span>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height + 18}`} className="w-full h-44 overflow-visible">
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {yTicks.map((t, i) => (
-          <g key={i}>
-            <line x1={padX} y1={t.y} x2={width - padX} y2={t.y} stroke="#cbd5e1" strokeOpacity="0.35" strokeDasharray="3 3" />
-            <text x={padX - 4} y={t.y + 3} textAnchor="end" fontSize="9" fill="#94a3b8">
-              {t.label}
-            </text>
-          </g>
-        ))}
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path d={linePath} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        {coords.length <= 24 &&
-          coords.map((c, i) => (
-            <circle key={i} cx={c.x} cy={c.y} r="2.5" fill={color}>
-              <title>{`${c.label}: ${c.v}${unit}`}</title>
-            </circle>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div>
+          <div className="text-xs font-extrabold text-slate-900">{title}</div>
+          {subtitle && <div className="text-[10px] text-slate-400">{subtitle}</div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {series.map((s) => (
+            <span
+              key={s.key}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-[10px] font-mono font-bold text-slate-700"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />
+              <span>{s.label}:</span>
+              <span style={{ color: s.color }}>
+                {activePoint ? `${Number(activePoint[s.key] ?? 0)}${unit}` : '—'}
+              </span>
+            </span>
           ))}
-        <text x={padX} y={height + 12} fontSize="9" fill="#94a3b8" textAnchor="start">
-          {firstLabel}
-        </text>
-        <text x={width / 2} y={height + 12} fontSize="9" fill="#94a3b8" textAnchor="middle">
-          {midLabel}
-        </text>
-        <text x={width - padX} y={height + 12} fontSize="9" fill="#94a3b8" textAnchor="end">
-          {lastLabel}
-        </text>
-      </svg>
+        </div>
+      </div>
+
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-44 select-none overflow-visible"
+          onMouseLeave={() => setHoverIdx(null)}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = ((e.clientX - rect.left) / rect.width) * width;
+            const ratio = Math.max(0, Math.min(1, (relX - padL) / innerW));
+            const idx = Math.round(ratio * (points.length - 1));
+            setHoverIdx(idx);
+          }}
+        >
+          <defs>
+            {series.map((s) => (
+              <linearGradient
+                key={s.key}
+                id={`obs-grad-${s.key}-${s.color.replace(/[^a-zA-Z0-9]/g, '')}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop offset="0%" stopColor={s.color} stopOpacity="0.24" />
+                <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+              </linearGradient>
+            ))}
+          </defs>
+
+          {/* Horizontal Gridlines */}
+          {yTicks.map((t, i) => (
+            <g key={i}>
+              <line
+                x1={padL}
+                y1={t.y}
+                x2={width - padR}
+                y2={t.y}
+                stroke="#64748b"
+                strokeOpacity="0.18"
+                strokeDasharray="3 3"
+              />
+              <text x={padL - 6} y={t.y + 3} textAnchor="end" fontSize="9" fill="#94a3b8" className="font-mono">
+                {t.label}
+              </text>
+            </g>
+          ))}
+
+          {/* Series Areas & Smooth Curves */}
+          {series.map((s) => {
+            const coords = points.map((p, i) => ({ x: getX(i), y: getY(Number(p[s.key]) || 0) }));
+            const pathD = buildSmoothPath(coords);
+            const areaD =
+              coords.length > 0
+                ? `${pathD} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
+                : '';
+            return (
+              <g key={s.key}>
+                {s.fill && (
+                  <path
+                    d={areaD}
+                    fill={`url(#obs-grad-${s.key}-${s.color.replace(/[^a-zA-Z0-9]/g, '')})`}
+                  />
+                )}
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            );
+          })}
+
+          {/* Hover Crosshair & Active Dots */}
+          {hoverIdx !== null && points[hoverIdx] && (
+            <g>
+              <line
+                x1={getX(hoverIdx)}
+                y1={padT}
+                x2={getX(hoverIdx)}
+                y2={padT + innerH}
+                stroke="#F26522"
+                strokeOpacity="0.55"
+                strokeWidth="1"
+                strokeDasharray="2 2"
+              />
+              {series.map((s) => (
+                <circle
+                  key={s.key}
+                  cx={getX(hoverIdx)}
+                  cy={getY(Number(points[hoverIdx][s.key]) || 0)}
+                  r="3.8"
+                  fill={s.color}
+                  stroke="#ffffff"
+                  strokeWidth="1.5"
+                />
+              ))}
+            </g>
+          )}
+
+          {/* X-axis Time Labels */}
+          {[0, Math.floor(points.length / 3), Math.floor((points.length * 2) / 3), points.length - 1]
+            .filter((idx, i, arr) => idx >= 0 && idx < points.length && arr.indexOf(idx) === i)
+            .map((idx) => (
+              <text
+                key={idx}
+                x={getX(idx)}
+                y={height - 4}
+                fontSize="9"
+                fill="#94a3b8"
+                textAnchor={idx === 0 ? 'start' : idx === points.length - 1 ? 'end' : 'middle'}
+                className="font-mono"
+              >
+                {points[idx].label}
+              </text>
+            ))}
+        </svg>
+
+        {hoverIdx !== null && points[hoverIdx] && (
+          <div className="mt-1 flex items-center justify-end text-[10px] font-mono text-slate-400">
+            @ {points[hoverIdx].label}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -184,7 +339,7 @@ export function DockerAnalyticsPanel({
   const [historySeries, setHistorySeries] = useState<MetricPoint[]>([]);
   const [dailyBars, setDailyBars] = useState<DailyBar[]>([]);
   const [stats, setStats] = useState({ avgCpu: 0, peakCpu: 0, avgMemMb: 0, peakMemMb: 0 });
-  const [storageEngine, setStorageEngine] = useState('sqlite (7-day retention)');
+  const [storageEngine, setStorageEngine] = useState('sqlite (7d)');
   const [summaryContainers, setSummaryContainers] = useState<SummaryContainer[]>([]);
 
   const [loadingHttp, setLoadingHttp] = useState(false);
@@ -192,7 +347,6 @@ export function DockerAnalyticsPanel({
   const [epPage, setEpPage] = useState(1);
   const EP_PER_PAGE = 10;
 
-  // Auto-select first running container
   useEffect(() => {
     if (!selectedName && containers.length > 0) {
       const firstRunning = containers.find((c) => c.state === 'running') || containers[0];
@@ -269,7 +423,7 @@ export function DockerAnalyticsPanel({
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5" />
-              <span>{isVi ? 'Biểu đồ CPU / RAM (7 Ngày)' : '7-Day CPU / RAM Charts'}</span>
+              <span>{isVi ? 'Tài nguyên (7 ngày)' : 'Resource Telemetry (7d)'}</span>
             </button>
             <button
               onClick={() => setMode('http')}
@@ -278,7 +432,7 @@ export function DockerAnalyticsPanel({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>{isVi ? 'HTTP Requests & Endpoints' : 'HTTP Requests & Endpoints'}</span>
+              <span>{isVi ? 'HTTP, Latency & Uptime' : 'HTTP, Latency & Uptime'}</span>
             </button>
           </div>
 
@@ -338,65 +492,63 @@ export function DockerAnalyticsPanel({
         </div>
       </div>
 
-      {/* MODE 1: 7-DAY METRICS LINE + BAR CHARTS */}
+      {/* MODE 1: RESOURCE TELEMETRY (7 DAYS) */}
       {mode === 'metrics' && (
         <div className="space-y-4">
-          {/* KPI Summary Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white p-3.5 rounded-xl border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-slate-400">
                 {isVi ? `CPU Trung Bình (${range})` : `Avg CPU (${range})`}
               </div>
               <div className="text-xl font-extrabold text-slate-900 mt-1">{stats.avgCpu}%</div>
-              <div className="text-[10px] text-slate-500 mt-0.5">Storage: {storageEngine}</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">{storageEngine}</div>
             </div>
             <div className="bg-white p-3.5 rounded-xl border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-slate-400">
                 {isVi ? `Đỉnh CPU (${range})` : `Peak CPU (${range})`}
               </div>
               <div className="text-xl font-extrabold text-[#F26522] mt-1">{stats.peakCpu}%</div>
-              <div className="text-[10px] text-slate-500 mt-0.5">{selectedContainer?.name}</div>
+              <div className="text-[10px] text-slate-500 mt-0.5 truncate">{selectedContainer?.name}</div>
             </div>
             <div className="bg-white p-3.5 rounded-xl border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-slate-400">
-                {isVi ? `RAM Trung Bình (${range})` : `Avg RAM (${range})`}
+                {isVi ? `RAM Trung Bình (${range})` : `Avg Memory (${range})`}
               </div>
               <div className="text-xl font-extrabold text-indigo-600 mt-1">{stats.avgMemMb} MB</div>
-              <div className="text-[10px] text-slate-500 mt-0.5">{historySeries.length} điểm dữ liệu</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">{historySeries.length} samples</div>
             </div>
             <div className="bg-white p-3.5 rounded-xl border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-slate-400">
-                {isVi ? `Đỉnh RAM (${range})` : `Peak RAM (${range})`}
+                {isVi ? `Đỉnh RAM (${range})` : `Peak Memory (${range})`}
               </div>
               <div className="text-xl font-extrabold text-emerald-600 mt-1">{stats.peakMemMb} MB</div>
-              <div className="text-[10px] text-slate-500 mt-0.5">Auto-retention: 7 ngày</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">Retention: 7d</div>
             </div>
           </div>
 
-          {/* Line Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <SvgLineChart
+            <ObservabilityChart
+              title={isVi ? `CPU Utilization — ${selectedContainer?.name || ''}` : `CPU Utilization — ${selectedContainer?.name || ''}`}
+              subtitle={isVi ? 'Di chuột lên biểu đồ để xem chi tiết từng mốc thời gian' : 'Hover across timeline to inspect values'}
               points={historySeries}
-              valueKey="cpuPct"
-              color="#F26522"
+              series={[{ key: 'cpuPct', label: 'CPU', color: '#F26522', fill: true }]}
               unit="%"
-              title={isVi ? `Biểu đồ đường CPU % — ${selectedContainer?.name || ''}` : `CPU % Line Chart — ${selectedContainer?.name || ''}`}
+              emptyText={isVi ? 'Đang thu thập dữ liệu mẫu (mỗi 60 giây)...' : 'Collecting 60s telemetry samples...'}
             />
-            <SvgLineChart
+            <ObservabilityChart
+              title={isVi ? `Memory Footprint — ${selectedContainer?.name || ''}` : `Memory Footprint — ${selectedContainer?.name || ''}`}
+              subtitle={isVi ? 'Mức sử dụng RAM thực tế (MB)' : 'Active memory consumption (MB)'}
               points={historySeries}
-              valueKey="memMb"
-              color="#6366F1"
+              series={[{ key: 'memMb', label: 'RAM', color: '#6366F1', fill: true }]}
               unit=" MB"
-              title={isVi ? `Biểu đồ đường RAM (MB) — ${selectedContainer?.name || ''}` : `RAM (MB) Line Chart — ${selectedContainer?.name || ''}`}
+              emptyText={isVi ? 'Đang thu thập dữ liệu mẫu (mỗi 60 giây)...' : 'Collecting 60s telemetry samples...'}
             />
           </div>
 
-          {/* Bar Charts Row: Daily Peaks + Top Containers Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Daily Peak CPU Bar Chart */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
               <div className="text-xs font-extrabold text-slate-900 mb-3">
-                {isVi ? 'Biểu đồ cột: Đỉnh CPU theo từng ngày (7 ngày)' : 'Bar Chart: Daily Peak CPU (Up to 7 Days)'}
+                {isVi ? 'Đỉnh tải CPU theo từng ngày (7 ngày)' : 'Daily CPU Peak (7d)'}
               </div>
               {dailyBars.length === 0 ? (
                 <div className="h-36 flex items-center justify-center text-xs text-slate-400">
@@ -406,10 +558,10 @@ export function DockerAnalyticsPanel({
                 <div className="h-40 flex items-end justify-around gap-2 pt-4 px-2">
                   {dailyBars.map((d) => {
                     const maxP = Math.max(10, ...dailyBars.map((x) => x.peakCpu));
-                    const hPct = Math.max(6, Math.round((d.peakCpu / maxP) * 100));
+                    const hPct = Math.max(8, Math.round((d.peakCpu / maxP) * 100));
                     return (
                       <div key={d.day} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                        <span className="text-[10px] font-bold text-[#F26522]">{d.peakCpu}%</span>
+                        <span className="text-[10px] font-mono font-bold text-[#F26522]">{d.peakCpu}%</span>
                         <div className="w-full max-w-[36px] bg-slate-100 rounded-t-lg h-28 flex items-end overflow-hidden">
                           <div
                             className="w-full bg-gradient-to-t from-[#F26522] to-amber-400 rounded-t-lg transition-all"
@@ -425,10 +577,9 @@ export function DockerAnalyticsPanel({
               )}
             </div>
 
-            {/* Top Containers Horizontal Bar Chart */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
               <div className="text-xs font-extrabold text-slate-900 mb-3">
-                {isVi ? `So sánh tài nguyên Top Containers (${range})` : `Top Containers Resource Comparison (${range})`}
+                {isVi ? `Phân bổ tài nguyên theo Container (${range})` : `Resource Breakdown by Container (${range})`}
               </div>
               {summaryContainers.length === 0 ? (
                 <div className="h-36 flex items-center justify-center text-xs text-slate-400">
@@ -440,11 +591,7 @@ export function DockerAnalyticsPanel({
                     const maxMem = Math.max(10, ...summaryContainers.map((x) => x.avgMemMb));
                     const wPct = Math.max(4, Math.round((c.avgMemMb / maxMem) * 100));
                     return (
-                      <div
-                        key={c.name}
-                        onClick={() => setSelectedName(c.name)}
-                        className="cursor-pointer group"
-                      >
+                      <div key={c.name} onClick={() => setSelectedName(c.name)} className="cursor-pointer group">
                         <div className="flex items-center justify-between text-[11px] mb-1">
                           <span className="font-bold text-slate-800 group-hover:text-[#F26522] truncate max-w-[180px]">
                             {c.name}
@@ -470,7 +617,7 @@ export function DockerAnalyticsPanel({
         </div>
       )}
 
-      {/* MODE 2: HTTP REQUESTS & ENDPOINT ANALYTICS */}
+      {/* MODE 2: HTTP LATENCY (P50 / P95 / P99), THROUGHPUT & AVAILABILITY */}
       {mode === 'http' && (
         <div className="space-y-4">
           {!httpData || httpData.totalRequests === 0 ? (
@@ -478,95 +625,139 @@ export function DockerAnalyticsPanel({
               <Globe className="w-8 h-8 text-slate-400 mx-auto" />
               <div className="text-sm font-bold text-slate-800">
                 {isVi
-                  ? `Không tìm thấy HTTP request log trong "${selectedContainer?.name}" (${httpSince})`
-                  : `No HTTP request logs detected in "${selectedContainer?.name}" (${httpSince})`}
+                  ? `Chưa phát hiện HTTP access log trong "${selectedContainer?.name}" (${httpSince})`
+                  : `No HTTP access logs detected in "${selectedContainer?.name}" (${httpSince})`}
               </div>
               <p className="text-xs text-slate-500 max-w-lg mx-auto">
                 {isVi
-                  ? 'Hãy chọn container backend / API / Nginx (ví dụ hrm_backend_develop, hrm_backend_prod) có ghi access log HTTP để xem thống kê endpoint, mã lỗi 2xx/4xx/5xx, độ trễ và IP truy cập.'
-                  : 'Select a backend / API / Nginx container that outputs HTTP access logs to view endpoint counts, status codes, latency, and client IPs.'}
+                  ? 'Chọn container backend / API / Nginx (ví dụ hrm_backend_develop, hrm_backend_prod) để xem Latency P50/P95/P99, Throughput, Availability/Downtime và Top Endpoints.'
+                  : 'Select an API / backend / Nginx container to inspect P50/P95/P99 latency, throughput, availability, and top endpoints.'}
               </p>
             </div>
           ) : (
             <>
-              {/* HTTP KPI Row */}
+              {/* SRE Golden Signals KPI Row: Throughput, Availability/Downtime, Latency P50/P95/P99, Errors */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {isVi ? 'Tổng HTTP Requests' : 'Total HTTP Requests'}
+                  <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-[#F26522]" />
+                    <span>Throughput</span>
                   </div>
-                  <div className="text-xl font-extrabold text-slate-900 mt-1">{httpData.totalRequests}</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">
+                    {httpData.throughputRpm} <span className="text-xs font-semibold text-slate-400">req/min</span>
+                  </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    {isVi ? `Quét từ ${httpData.scannedLines || 0} dòng log` : `Parsed from ${httpData.scannedLines || 0} log lines`}
+                    {httpData.totalRequests} requests ({httpSince})
                   </div>
                 </div>
+
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                    <span>2xx / 3xx OK</span>
+                    <span>Availability & Downtime</span>
                   </div>
-                  <div className="text-xl font-extrabold text-emerald-600 mt-1">
-                    {httpData.statusBuckets.s2xx + httpData.statusBuckets.s3xx}
-                  </div>
+                  <div className="text-xl font-extrabold text-emerald-600 mt-1">{httpData.availabilityPct}%</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    2xx: {httpData.statusBuckets.s2xx} • 3xx: {httpData.statusBuckets.s3xx}
+                    Downtime (5xx): <strong className={httpData.downtimeMinutes > 0 ? 'text-rose-500' : 'text-emerald-600'}>{httpData.downtimeMinutes}m</strong>
                   </div>
                 </div>
-                <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-                  <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3 text-amber-500" />
-                    <span>4xx / 5xx Errors</span>
-                  </div>
-                  <div className="text-xl font-extrabold text-rose-600 mt-1">
-                    {httpData.statusBuckets.s4xx + httpData.statusBuckets.s5xx}{' '}
-                    <span className="text-xs font-bold">({httpData.errorRatePct}%)</span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">
-                    4xx: {httpData.statusBuckets.s4xx} • 5xx: {httpData.statusBuckets.s5xx}
-                  </div>
-                </div>
+
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3 text-indigo-500" />
-                    <span>Avg / P95 Latency</span>
+                    <span>Latency P50 / P95 / P99</span>
                   </div>
-                  <div className="text-xl font-extrabold text-indigo-600 mt-1">
-                    {httpData.avgDurationMs}ms{' '}
-                    <span className="text-xs text-slate-400">/ {httpData.p95DurationMs}ms</span>
+                  <div className="text-base font-extrabold text-slate-900 mt-1.5 font-mono flex items-center gap-1.5 flex-wrap">
+                    <span className="text-emerald-600">{httpData.p50DurationMs}ms</span>
+                    <span className="text-slate-300">/</span>
+                    <span className="text-amber-500">{httpData.p95DurationMs}ms</span>
+                    <span className="text-slate-300">/</span>
+                    <span className="text-rose-500">{httpData.p99DurationMs}ms</span>
                   </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Avg: {httpData.avgDurationMs}ms</div>
+                </div>
+
+                <div className="bg-white p-3.5 rounded-xl border border-slate-200">
+                  <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 text-amber-500" />
+                    <span>Error Rate (4xx / 5xx)</span>
+                  </div>
+                  <div className="text-xl font-extrabold text-rose-600 mt-1">{httpData.errorRatePct}%</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    {isVi ? 'Đo trực tiếp từ log duration' : 'Measured from log duration'}
+                    4xx: <strong>{httpData.statusBuckets.s4xx}</strong> • 5xx: <strong>{httpData.statusBuckets.s5xx}</strong>
                   </div>
                 </div>
               </div>
 
-              {/* HTTP Stacked Bar Chart + Latency Line Chart */}
+              {/* Availability / Downtime Heartbeat Strip */}
+              <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                  <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isVi ? 'Trạng thái Sẵn sàng & Downtime theo khung giờ' : 'Availability & Downtime Strip'}</span>
+                </div>
+                <div className="flex items-center gap-1 flex-1 max-w-md">
+                  {httpData.timeline.map((b, i) => (
+                    <div
+                      key={i}
+                      title={`${b.label} — ${b.hasDowntime ? 'Downtime / 5xx spike' : 'Healthy'} (${b.total} reqs, 5xx: ${b.err5xx})`}
+                      className={`h-5 flex-1 rounded-sm transition-all ${
+                        b.hasDowntime
+                          ? 'bg-rose-500'
+                          : b.err5xx > 0
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-[11px] font-mono font-bold text-emerald-600">{httpData.availabilityPct}% SLA</span>
+              </div>
+
+              {/* Grafana-Style Multi-Series Latency (P50 / P95 / P99) + Throughput Chart */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-extrabold text-slate-900">
-                      {isVi ? 'Lưu lượng HTTP theo thời gian (2xx / 4xx / 5xx)' : 'HTTP Traffic Over Time (2xx / 4xx / 5xx)'}
-                    </span>
+                <ObservabilityChart
+                  title={isVi ? 'Latency Percentiles (P50 / P95 / P99)' : 'Latency Percentiles (P50 / P95 / P99)'}
+                  subtitle={isVi ? 'Phân vị thời gian phản hồi HTTP theo thời gian' : 'HTTP response time distribution over time'}
+                  points={httpData.timeline}
+                  series={[
+                    { key: 'p99Ms', label: 'P99', color: '#F43F5E', fill: false },
+                    { key: 'p95Ms', label: 'P95', color: '#F59E0B', fill: false },
+                    { key: 'p50Ms', label: 'P50', color: '#10B981', fill: true },
+                  ]}
+                  unit="ms"
+                  emptyText={isVi ? 'Không có dữ liệu độ trễ' : 'No latency data'}
+                />
+
+                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        {isVi ? 'HTTP Throughput & Status Distribution' : 'HTTP Throughput & Status Distribution'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {httpData.throughputRpm} req/min avg
+                      </div>
+                    </div>
                     <div className="flex items-center gap-2 text-[10px] font-bold">
                       <span className="text-emerald-600">■ 2xx</span>
                       <span className="text-amber-500">■ 4xx</span>
                       <span className="text-rose-500">■ 5xx</span>
                     </div>
                   </div>
-                  <div className="h-40 flex items-end gap-1.5 pt-2">
+                  <div className="h-44 flex items-end gap-1.5 pt-3">
                     {httpData.timeline.map((b, i) => {
                       const total = b.ok2xx + b.warn4xx + b.err5xx;
                       const maxT = Math.max(1, ...httpData.timeline.map((x) => x.ok2xx + x.warn4xx + x.err5xx));
-                      const hPct = Math.max(4, Math.round((total / maxT) * 100));
+                      const hPct = Math.max(5, Math.round((total / maxT) * 100));
                       const okShare = total ? (b.ok2xx / total) * 100 : 0;
                       const wShare = total ? (b.warn4xx / total) * 100 : 0;
                       const eShare = total ? (b.err5xx / total) * 100 : 0;
                       return (
                         <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
                           <div
-                            className="w-full rounded-t overflow-hidden flex flex-col-reverse"
+                            className="w-full rounded-t overflow-hidden flex flex-col-reverse hover:opacity-85 transition"
                             style={{ height: `${hPct}%` }}
-                            title={`${b.label}: ${total} req (2xx:${b.ok2xx}, 4xx:${b.warn4xx}, 5xx:${b.err5xx})`}
+                            title={`${b.label}: ${total} req (${b.rpm} rpm) | 2xx:${b.ok2xx}, 4xx:${b.warn4xx}, 5xx:${b.err5xx}`}
                           >
                             {okShare > 0 && <div className="bg-emerald-500 w-full" style={{ height: `${okShare}%` }} />}
                             {wShare > 0 && <div className="bg-amber-400 w-full" style={{ height: `${wShare}%` }} />}
@@ -580,24 +771,14 @@ export function DockerAnalyticsPanel({
                     })}
                   </div>
                 </div>
-
-                <SvgLineChart
-                  points={httpData.timeline}
-                  valueKey="avgMs"
-                  color="#10B981"
-                  unit="ms"
-                  title={isVi ? 'Biểu đồ đường Độ trễ HTTP (Avg ms)' : 'HTTP Response Latency Line Chart (Avg ms)'}
-                />
               </div>
 
-              {/* Top Endpoints Table (with Pagination) + Top Client IPs */}
+              {/* Top Endpoints Table (Paginated) + Top Client IPs */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-900">
-                      {isVi
-                        ? `Top Endpoints (${httpData.topEndpoints.length})`
-                        : `Top Endpoints (${httpData.topEndpoints.length})`}
+                      Top Endpoints ({httpData.topEndpoints.length})
                     </span>
                     {totalEpPages > 1 && (
                       <div className="flex items-center gap-1.5 text-[11px] font-bold">
@@ -672,7 +853,6 @@ export function DockerAnalyticsPanel({
                   </div>
                 </div>
 
-                {/* Top Client IPs + Scanner Detection */}
                 <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">

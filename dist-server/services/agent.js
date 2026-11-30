@@ -368,10 +368,11 @@ async function runOpenAiCompatibleToolLoop(config, systemPrompt, userMessage, hi
 // ============================================================================
 // MAIN ENTRYPOINT
 // ============================================================================
-export async function processAgentMessage(userMessage, history = [], lang = 'vi', overrideConfig) {
+export async function processAgentMessage(userMessage, history = [], lang = 'vi', overrideConfig, targetContainer) {
     const isVi = lang === 'vi';
     const actions = [];
     const localConfig = await loadAiConfig();
+    const scopedContainer = (targetContainer || '').trim();
     const config = overrideConfig && (overrideConfig.apiKey || overrideConfig.provider === 'ollama')
         ? {
             provider: overrideConfig.provider || localConfig.provider,
@@ -382,7 +383,12 @@ export async function processAgentMessage(userMessage, history = [], lang = 'vi'
         : localConfig;
     const hasLlmConfigured = (config.provider === 'ollama' && Boolean(config.baseUrl || config.model)) ||
         Boolean(config.apiKey && config.apiKey.length >= 8);
-    const systemPrompt = isVi
+    const scopeNote = scopedContainer
+        ? isVi
+            ? `\n5. PHẠM VI ĐANG CHỌN: Người dùng đang focus riêng vào container \`${scopedContainer}\`. Hãy ưu tiên gọi \`read_container_logs\`, \`analyze_http_traffic\`, \`get_container_metrics_7d\` cho đúng container \`${scopedContainer}\`.`
+            : `\n5. ACTIVE SCOPE: The user focused specifically on container \`${scopedContainer}\`. Prioritize inspecting \`${scopedContainer}\` with \`read_container_logs\`, \`analyze_http_traffic\`, and \`get_container_metrics_7d\`.`
+        : '';
+    const systemPrompt = (isVi
         ? `Bạn là **SmartMac DevOps SRE AI** — kỹ sư hệ thống chuyên sâu đang chạy trực tiếp trên máy chủ của người dùng.
 Nguyên tắc bắt buộc:
 1. LUÔN gọi các tool thật (\`get_system_health\`, \`list_docker_containers\`, \`read_container_logs\`, \`analyze_http_traffic\`, \`get_container_metrics_7d\`, \`get_top_processes\`) để lấy số liệu thực tế trước khi trả lời — KHÔNG bao giờ bịa số liệu.
@@ -394,7 +400,7 @@ Rules:
 1. ALWAYS call real tools (\`get_system_health\`, \`list_docker_containers\`, \`read_container_logs\`, \`analyze_http_traffic\`, \`get_container_metrics_7d\`, \`get_top_processes\`) to inspect live data before answering. Never fabricate metrics.
 2. Format answers cleanly in Markdown (headings, bold metrics, compact tables for containers/endpoints, fenced code blocks for commands).
 3. Highlight root causes and actionable fixes for high CPU/RAM, stopped containers, or 4xx/5xx spikes.
-4. Only call \`restart_docker_container\` when explicitly requested.`;
+4. Only call \`restart_docker_container\` when explicitly requested.`) + scopeNote;
     // 1. REAL LLM WITH TOOL CALLING
     if (hasLlmConfigured) {
         try {
@@ -420,21 +426,28 @@ Rules:
         executeDevOpsTool('get_system_health', {}, actions),
         executeDevOpsTool('list_docker_containers', {}, actions),
     ]);
-    if (lower.includes('http') || lower.includes('4xx') || lower.includes('5xx') || lower.includes('log') || lower.includes('lỗi')) {
-        const firstBackend = (docker.containers || []).find((c) => c.state === 'running' && /(backend|api|nginx|web|app)/i.test(c.name)) ||
-            (docker.containers || []).find((c) => c.state === 'running');
-        if (firstBackend) {
-            const http = await executeDevOpsTool('analyze_http_traffic', { container: firstBackend.name, since: '24h' }, actions);
+    if (scopedContainer ||
+        lower.includes('http') ||
+        lower.includes('4xx') ||
+        lower.includes('5xx') ||
+        lower.includes('log') ||
+        lower.includes('lỗi')) {
+        const targetObj = scopedContainer
+            ? (docker.containers || []).find((c) => c.name === scopedContainer || c.id === scopedContainer)
+            : (docker.containers || []).find((c) => c.state === 'running' && /(backend|api|nginx|web|app)/i.test(c.name)) ||
+                (docker.containers || []).find((c) => c.state === 'running');
+        if (targetObj) {
+            const http = await executeDevOpsTool('analyze_http_traffic', { container: targetObj.name, since: '24h' }, actions);
             const topEpRows = (http.topEndpoints || [])
                 .slice(0, 5)
                 .map((e) => `| \`${e.method} ${e.path}\` | ${e.count} | ${e.avgMs ?? '—'}ms | ${e.err4xx}/${e.err5xx} |`)
                 .join('\n');
             return {
                 reply: isVi
-                    ? `### Phân tích HTTP nhanh — \`${firstBackend.name}\`\n\n- **Tổng request (24h):** **${http.totalRequests}** (Lỗi: **${http.errorRatePct}%**)\n- **Độ trễ:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n- **IP nghi vấn quét bot:** **${http.suspiciousIps?.length || 0}**\n\n${topEpRows
+                    ? `### Phân tích Container — \`${targetObj.name}\`\n\n- **Trạng thái:** **${targetObj.status}** • CPU **${targetObj.cpu}** • RAM **${targetObj.mem}**\n- **HTTP Requests (24h):** **${http.totalRequests}** (Error rate: **${http.errorRatePct}%**)\n- **Latency:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n- **IP nghi vấn quét bot:** **${http.suspiciousIps?.length || 0}**\n\n${topEpRows
                         ? `| Endpoint | Calls | Avg | 4xx/5xx |\n| :--- | :---: | :---: | :---: |\n${topEpRows}\n\n`
                         : ''}> Bấm biểu tượng **⚙️** ở góc trên để thêm **Gemini API Key miễn phí** (hoặc OpenAI / Ollama) cho AI tự đọc log & phân tích chuyên sâu mọi câu hỏi tự nhiên!`
-                    : `### Quick HTTP Analysis — \`${firstBackend.name}\`\n\n- **Total Requests (24h):** **${http.totalRequests}** (Error Rate: **${http.errorRatePct}%**)\n- **Latency:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n\n> Click **⚙️** above to add a free **Gemini API Key** (or OpenAI / Ollama) to enable full AI SRE reasoning!`,
+                    : `### Container Inspection — \`${targetObj.name}\`\n\n- **Status:** **${targetObj.status}** • CPU **${targetObj.cpu}** • RAM **${targetObj.mem}**\n- **HTTP Requests (24h):** **${http.totalRequests}** (Error Rate: **${http.errorRatePct}%**)\n- **Latency:** Avg **${http.avgDurationMs}ms** • P95 **${http.p95DurationMs}ms**\n\n> Click **⚙️** above to add a free **Gemini API Key** (or OpenAI / Ollama) to enable full AI SRE reasoning!`,
                 actions,
                 poweredBy: 'Built-in DevOps Inspector (No LLM Key)',
             };

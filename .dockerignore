@@ -1,13 +1,17 @@
-# Exclude VCS, local configs, and macOS desktop build files from Docker image
+# Keep Docker build context & final image minimal
 .git
 .github
+.idea
 node_modules
 desktop
+relay-worker
+tests
+skills
+src
+server
 smartmac-data
-.local-agent-config.json
-.local-vps-servers.json
-.local-cluster-nodes.json
-.local-security.json
+.local-*.json
+smartmac-metrics.db*
 .env
 *.log
 .DS_Store

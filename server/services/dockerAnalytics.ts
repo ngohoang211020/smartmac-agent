@@ -416,7 +416,12 @@ export async function analyzeContainerHttpLogs(
       totalRequests: 0,
       statusBuckets: { s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0 },
       avgDurationMs: 0,
+      p50DurationMs: 0,
       p95DurationMs: 0,
+      p99DurationMs: 0,
+      throughputRpm: 0,
+      availabilityPct: 100,
+      downtimeMinutes: 0,
       errorRatePct: 0,
       timeline: [],
       topEndpoints: [],
@@ -488,32 +493,63 @@ export async function analyzeContainerHttpLogs(
     }
   }
 
+  const percentile = (sorted: number[], p: number) => {
+    if (sorted.length === 0) return 0;
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * p)));
+    return Math.round(sorted[idx] * 10) / 10;
+  };
+
   durations.sort((a, b) => a - b);
   const avgDurationMs =
     durations.length > 0 ? Math.round((durations.reduce((a, b) => a + b, 0) / durations.length) * 10) / 10 : 0;
-  const p95DurationMs =
-    durations.length > 0 ? Math.round(durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.95))] * 10) / 10 : 0;
+  const p50DurationMs = percentile(durations, 0.5);
+  const p95DurationMs = percentile(durations, 0.95);
+  const p99DurationMs = percentile(durations, 0.99);
   const totalRequests = parsed.length;
   const errorRatePct =
     totalRequests > 0
       ? Math.round(((statusBuckets.s4xx + statusBuckets.s5xx) / totalRequests) * 1000) / 10
       : 0;
+  const availabilityPct =
+    totalRequests > 0
+      ? Math.round(((totalRequests - statusBuckets.s5xx) / totalRequests) * 10000) / 100
+      : 100;
 
-  // Build 24 time-series buckets across the observed log span
-  const timeline: Array<{ label: string; ok2xx: number; warn4xx: number; err5xx: number; avgMs: number }> = [];
+  // Build 24 time-series buckets across the observed log span with P50/P95/P99 & throughput (RPM)
+  const timeline: Array<{
+    label: string;
+    ok2xx: number;
+    warn4xx: number;
+    err5xx: number;
+    total: number;
+    rpm: number;
+    avgMs: number;
+    p50Ms: number;
+    p95Ms: number;
+    p99Ms: number;
+    hasDowntime: boolean;
+  }> = [];
+
+  let throughputRpm = 0;
+  let downtimeMinutes = 0;
+
   if (parsed.length > 0) {
     const minTs = parsed[0].ts;
     const maxTs = parsed[parsed.length - 1].ts;
     const span = Math.max(60 * 1000, maxTs - minTs);
-    const bucketCount = Math.min(24, Math.max(6, Math.ceil(parsed.length / 4)));
+    const spanMinutes = Math.max(1, span / 60000);
+    throughputRpm = Math.round((totalRequests / spanMinutes) * 100) / 100;
+
+    const bucketCount = Math.min(24, Math.max(8, Math.ceil(parsed.length / 4)));
     const bucketWidth = span / bucketCount;
+    const bucketMinutes = Math.max(0.25, bucketWidth / 60000);
+
     const buckets = Array.from({ length: bucketCount }, (_, i) => ({
       ts: minTs + i * bucketWidth,
       ok2xx: 0,
       warn4xx: 0,
       err5xx: 0,
-      durSum: 0,
-      durCount: 0,
+      durs: [] as number[],
     }));
     for (const r of parsed) {
       const idx = Math.min(bucketCount - 1, Math.max(0, Math.floor((r.ts - minTs) / bucketWidth)));
@@ -521,21 +557,31 @@ export async function analyzeContainerHttpLogs(
       if (r.status >= 500) b.err5xx += 1;
       else if (r.status >= 400) b.warn4xx += 1;
       else b.ok2xx += 1;
-      if (r.durationMs !== null) {
-        b.durSum += r.durationMs;
-        b.durCount += 1;
-      }
+      if (r.durationMs !== null) b.durs.push(r.durationMs);
     }
     for (const b of buckets) {
+      b.durs.sort((a, c) => a - c);
+      const total = b.ok2xx + b.warn4xx + b.err5xx;
+      const avgMs =
+        b.durs.length > 0 ? Math.round((b.durs.reduce((x, y) => x + y, 0) / b.durs.length) * 10) / 10 : 0;
+      const hasDowntime = b.err5xx > 0 && b.err5xx >= Math.max(1, total * 0.25);
+      if (hasDowntime) downtimeMinutes += Math.round(bucketMinutes * 10) / 10;
       const d = new Date(b.ts);
       timeline.push({
         label: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
         ok2xx: b.ok2xx,
         warn4xx: b.warn4xx,
         err5xx: b.err5xx,
-        avgMs: b.durCount > 0 ? Math.round((b.durSum / b.durCount) * 10) / 10 : 0,
+        total,
+        rpm: Math.round((total / bucketMinutes) * 10) / 10,
+        avgMs,
+        p50Ms: percentile(b.durs, 0.5),
+        p95Ms: percentile(b.durs, 0.95),
+        p99Ms: percentile(b.durs, 0.99),
+        hasDowntime,
       });
     }
+    downtimeMinutes = Math.round(downtimeMinutes * 10) / 10;
   }
 
   const topEndpoints = Array.from(endpointMap.values())
@@ -568,7 +614,12 @@ export async function analyzeContainerHttpLogs(
     totalRequests,
     statusBuckets,
     avgDurationMs,
+    p50DurationMs,
     p95DurationMs,
+    p99DurationMs,
+    throughputRpm,
+    availabilityPct,
+    downtimeMinutes,
     errorRatePct,
     timeline,
     topEndpoints,

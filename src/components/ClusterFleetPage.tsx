@@ -327,8 +327,8 @@ export function ClusterFleetPage({
               <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
               <span>
                 {updatingAll
-                  ? isVi ? 'Đang cập nhật cụm...' : 'Updating Fleet...'
-                  : isVi ? 'Cập nhật Tất Cả VM' : 'Update All VMs'}
+                  ? isVi ? 'Đang nâng cấp Agent...' : 'Upgrading Agents...'
+                  : isVi ? 'Nâng cấp SmartMac Agent (All)' : 'Upgrade All Agents'}
               </span>
             </button>
           )}

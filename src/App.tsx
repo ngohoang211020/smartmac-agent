@@ -65,7 +65,7 @@ import { VpsRemotePage } from './components/VpsRemotePage';
 import { AlertsPage } from './components/AlertsPage';
 import { UserGuidePage } from './components/UserGuidePage';
 import { UptimeMonitorPage } from './components/UptimeMonitorPage';
-import { GlobalConfirmDialog } from './components/ConfirmModal';
+import { GlobalConfirmDialog, smartConfirm } from './components/ConfirmModal';
 import { AIAgentDrawer } from './components/AIAgentDrawer';
 
 interface SystemSnapshot {
@@ -199,6 +199,42 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [activeNodeId, setActiveNodeId] = useState<string>(() => localStorage.getItem('smartmac_active_node') || 'local');
   const [clusterNodes, setClusterNodes] = useState<Array<{ id: string; name: string; url: string; tags?: string[] }>>([]);
+  const [upgradingAgents, setUpgradingAgents] = useState(false);
+
+  const handleUpgradeAllAgents = async () => {
+    const ok = await smartConfirm({
+      title: lang === 'vi' ? 'Nâng cấp SmartMac Agent lên bản mới nhất?' : 'Upgrade SmartMac Agents to Latest Release?',
+      message:
+        lang === 'vi'
+          ? 'Tự động pull image 211020/smartmac-agent:latest và khởi động lại container smartmac-agent trên các VM đang online (không ảnh hưởng hệ điều hành hay ứng dụng khác).'
+          : 'Automatically pull 211020/smartmac-agent:latest and swap smartmac-agent containers on all online VMs (OS and other containers stay untouched).',
+      confirmText: lang === 'vi' ? 'Nâng cấp Agent ngay' : 'Upgrade Agents',
+      cancelText: lang === 'vi' ? 'Hủy' : 'Cancel',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    setUpgradingAgents(true);
+    try {
+      const res = await fetch('/api/cluster/update-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false }),
+      });
+      const data = await res.json();
+      const okCount = (data.results || []).filter((r: any) => r.ok).length;
+      showToast(
+        lang === 'vi'
+          ? `Đã gửi lệnh nâng cấp SmartMac Agent tới ${okCount}/${data.count || 0} VM (tự kết nối lại sau ~5s)`
+          : `Sent SmartMac Agent upgrade to ${okCount}/${data.count || 0} VM(s) (reconnecting in ~5s)`,
+        okCount > 0 ? 'ok' : 'err'
+      );
+      setTimeout(() => loadClusterNodesList(), 6500);
+    } catch (err: any) {
+      showToast(err?.message || 'Upgrade failed', 'err');
+    } finally {
+      setUpgradingAgents(false);
+    }
+  };
 
   const loadClusterNodesList = async () => {
     try {
@@ -1405,6 +1441,29 @@ export default function App() {
                   <Box className="w-3 h-3 text-[#F26522]" />
                   <span>Docker</span>
                 </button>
+                {clusterNodes.some((n) => n.id.startsWith('hub-')) && (
+                  <button
+                    onClick={handleUpgradeAllAgents}
+                    disabled={upgradingAgents}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1 transition disabled:opacity-50 ${
+                      activeNodeId === 'local'
+                        ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                        : 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40'
+                    }`}
+                    title={
+                      lang === 'vi'
+                        ? 'Pull bản release SmartMac Agent mới nhất cho tất cả các VM đang kết nối'
+                        : 'Pull latest SmartMac Agent release across all connected VMs'
+                    }
+                  >
+                    <ArrowUp className={`w-3 h-3 ${upgradingAgents ? 'animate-bounce' : ''}`} />
+                    <span>
+                      {upgradingAgents
+                        ? lang === 'vi' ? 'Đang nâng cấp...' : 'Upgrading...'
+                        : lang === 'vi' ? 'Nâng cấp Agent' : 'Upgrade Agents'}
+                    </span>
+                  </button>
+                )}
                 <button
                   onClick={() => setActiveTab('cluster')}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer transition ${

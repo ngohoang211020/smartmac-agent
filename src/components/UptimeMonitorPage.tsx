@@ -32,7 +32,7 @@ interface UptimeMonitor {
   beats: UptimeBeat[];
 }
 
-export function UptimeMonitorPage({
+export const UptimeMonitorPage = React.memo(function UptimeMonitorPage({
   lang,
   onToast,
 }: {
@@ -64,7 +64,9 @@ export function UptimeMonitorPage({
 
   useEffect(() => {
     loadMonitors();
-    const timer = setInterval(loadMonitors, 15000);
+    const timer = setInterval(() => {
+      if (!document.hidden) loadMonitors();
+    }, 15000);
     return () => clearInterval(timer);
   }, []);
 
@@ -459,4 +461,4 @@ export function UptimeMonitorPage({
       </div>
     </div>
   );
-}
+});

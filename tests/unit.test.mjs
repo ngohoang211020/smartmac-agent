@@ -20,6 +20,7 @@ import {
   buildRichAlertHtml,
   normalizeAlertConfig,
 } from '../dist-server/services/alerts.js';
+import { shouldCompressContentType, TtlCache } from '../dist-server/perf.js';
 
 test('Security: allows localhost and 127.0.0.1 origins/hosts', () => {
   assert.equal(isTrustedOriginOrHost('http://127.0.0.1:4545'), true);
@@ -273,4 +274,60 @@ test('Alerts: normalizeAlertConfig defaults legacy configs to true, preserves fa
   assert.equal(clamped.diskThreshold, 10);
   assert.equal(clamped.cooldownMinutes, 1440);
   assert.deepEqual(clamped.watchedContainers, ['hrm_backend', 'postgres']);
+});
+
+test('Perf: shouldCompressContentType filters text/json vs binary media accurately', () => {
+  assert.equal(shouldCompressContentType('application/json; charset=utf-8'), true);
+  assert.equal(shouldCompressContentType('text/html; charset=utf-8'), true);
+  assert.equal(shouldCompressContentType('text/css'), true);
+  assert.equal(shouldCompressContentType('application/javascript'), true);
+  assert.equal(shouldCompressContentType('image/svg+xml'), true);
+
+  assert.equal(shouldCompressContentType('image/png'), false);
+  assert.equal(shouldCompressContentType('video/webm'), false);
+  assert.equal(shouldCompressContentType('application/octet-stream'), false);
+  assert.equal(shouldCompressContentType(''), false);
+});
+
+test('Perf: TtlCache deduplicates concurrent calls, respects TTL/forceRefresh, and evicts oldest', async () => {
+  const cache = new TtlCache(50, 2);
+  let calls = 0;
+  const loader = async (v) => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 15));
+    return `${v}-${calls}`;
+  };
+
+  // Concurrent calls share the same in-flight promise
+  const [a, b] = await Promise.all([
+    cache.getOrLoad('k1', () => loader('first')),
+    cache.getOrLoad('k1', () => loader('first')),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(a, 'first-1');
+  assert.equal(b, 'first-1');
+
+  // Subsequent hit inside TTL returns cached value
+  const c = await cache.getOrLoad('k1', () => loader('second'));
+  assert.equal(calls, 1);
+  assert.equal(c, 'first-1');
+
+  // forceRefresh bypasses cache
+  const forced = await cache.getOrLoad('k1', () => loader('forced'), { forceRefresh: true });
+  assert.equal(calls, 2);
+  assert.equal(forced, 'forced-2');
+
+  // Eviction when exceeding maxEntries=2
+  await cache.getOrLoad('k2', async () => 'v2');
+  await cache.getOrLoad('k3', async () => 'v3');
+  assert.equal(cache.getIfFresh('k1'), undefined);
+  assert.equal(cache.getIfFresh('k2'), 'v2');
+  assert.equal(cache.getIfFresh('k3'), 'v3');
+
+  // TTL expiry
+  await new Promise((r) => setTimeout(r, 65));
+  assert.equal(cache.getIfFresh('k2'), undefined);
+
+  cache.invalidate();
+  assert.equal(cache.getIfFresh('k3'), undefined);
 });

@@ -1,9 +1,13 @@
 import path from 'path';
 import fs from 'fs';
 import { listLocalDockerContainers, getLocalDockerLogs } from './cluster.js';
+import { TtlCache } from '../perf.js';
 const DATA_DIR = process.env.SMARTMAC_DATA_DIR || process.cwd();
 const METRICS_DB_PATH = path.join(DATA_DIR, 'smartmac-metrics.db');
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const metricsHistoryCache = new TtlCache(10000, 40);
+const metricsSummaryCache = new TtlCache(10000, 10);
+const httpAnalyticsCache = new TtlCache(15000, 40);
 let db = null;
 let dbInitAttempted = false;
 const memoryFallbackSamples = [];
@@ -118,6 +122,8 @@ export async function recordDockerMetricsOnce() {
             memoryFallbackSamples.splice(0, memoryFallbackSamples.length - 30000);
         }
     }
+    metricsHistoryCache.invalidate();
+    metricsSummaryCache.invalidate();
     return samples.length;
 }
 let recorderStarted = false;
@@ -143,126 +149,130 @@ function rangeToMs(range) {
     return 7 * 24 * 60 * 60 * 1000; // 7d
 }
 export async function getContainerMetricsHistory(containerName, range = '24h') {
-    const windowMs = rangeToMs(range);
-    const sinceTs = Date.now() - windowMs;
-    const conn = await getMetricsDb();
-    let rows = [];
-    if (conn) {
-        const rawRows = conn
-            .prepare('SELECT ts, container_name as containerName, cpu_pct as cpuPct, mem_mb as memMb, mem_pct as memPct, net_rx_mb as netRxMb, net_tx_mb as netTxMb FROM container_metrics WHERE container_name = ? AND ts >= ? ORDER BY ts ASC')
-            .all(containerName, sinceTs);
-        rows = rawRows;
-    }
-    else {
-        rows = memoryFallbackSamples.filter((s) => s.containerName === containerName && s.ts >= sinceTs);
-    }
-    // Downsample to max ~90 buckets for crisp, fast SVG charts
-    const maxPoints = 90;
-    let series = [];
-    if (rows.length <= maxPoints) {
-        series = rows.map((r) => ({
-            ...r,
-            label: formatTsLabel(r.ts, range),
-        }));
-    }
-    else {
-        const bucketSize = Math.ceil(rows.length / maxPoints);
-        for (let i = 0; i < rows.length; i += bucketSize) {
-            const slice = rows.slice(i, i + bucketSize);
-            const avg = (fn) => Math.round((slice.reduce((a, b) => a + fn(b), 0) / slice.length) * 100) / 100;
-            const last = slice[slice.length - 1];
-            series.push({
-                ts: last.ts,
-                label: formatTsLabel(last.ts, range),
-                cpuPct: avg((x) => x.cpuPct),
-                memMb: avg((x) => x.memMb),
-                memPct: avg((x) => x.memPct),
-                netRxMb: last.netRxMb,
-                netTxMb: last.netTxMb,
-            });
+    return metricsHistoryCache.getOrLoad(`${containerName}::${range}`, async () => {
+        const windowMs = rangeToMs(range);
+        const sinceTs = Date.now() - windowMs;
+        const conn = await getMetricsDb();
+        let rows = [];
+        if (conn) {
+            const rawRows = conn
+                .prepare('SELECT ts, container_name as containerName, cpu_pct as cpuPct, mem_mb as memMb, mem_pct as memPct, net_rx_mb as netRxMb, net_tx_mb as netTxMb FROM container_metrics WHERE container_name = ? AND ts >= ? ORDER BY ts ASC')
+                .all(containerName, sinceTs);
+            rows = rawRows;
         }
-    }
-    // Daily Peak Bar Chart data (up to 7 days)
-    const dayMap = new Map();
-    for (const r of rows) {
-        const d = new Date(r.ts);
-        const dayKey = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
-        const entry = dayMap.get(dayKey) || { day: dayKey, peakCpu: 0, peakMemMb: 0, avgCpuSum: 0, count: 0 };
-        if (r.cpuPct > entry.peakCpu)
-            entry.peakCpu = r.cpuPct;
-        if (r.memMb > entry.peakMemMb)
-            entry.peakMemMb = r.memMb;
-        entry.avgCpuSum += r.cpuPct;
-        entry.count += 1;
-        dayMap.set(dayKey, entry);
-    }
-    const dailyBars = Array.from(dayMap.values()).map((d) => ({
-        day: d.day,
-        peakCpu: Math.round(d.peakCpu * 10) / 10,
-        avgCpu: Math.round((d.avgCpuSum / Math.max(1, d.count)) * 10) / 10,
-        peakMemMb: Math.round(d.peakMemMb * 10) / 10,
-    }));
-    const count = rows.length;
-    const avgCpu = count ? Math.round((rows.reduce((a, r) => a + r.cpuPct, 0) / count) * 10) / 10 : 0;
-    const peakCpu = count ? Math.round(Math.max(...rows.map((r) => r.cpuPct)) * 10) / 10 : 0;
-    const avgMemMb = count ? Math.round((rows.reduce((a, r) => a + r.memMb, 0) / count) * 10) / 10 : 0;
-    const peakMemMb = count ? Math.round(Math.max(...rows.map((r) => r.memMb)) * 10) / 10 : 0;
-    return {
-        ok: true,
-        containerName,
-        range,
-        storageEngine: conn ? 'sqlite (7-day retention)' : 'memory',
-        sampleCount: count,
-        stats: { avgCpu, peakCpu, avgMemMb, peakMemMb },
-        series,
-        dailyBars,
-    };
+        else {
+            rows = memoryFallbackSamples.filter((s) => s.containerName === containerName && s.ts >= sinceTs);
+        }
+        // Downsample to max ~90 buckets for crisp, fast SVG charts
+        const maxPoints = 90;
+        let series = [];
+        if (rows.length <= maxPoints) {
+            series = rows.map((r) => ({
+                ...r,
+                label: formatTsLabel(r.ts, range),
+            }));
+        }
+        else {
+            const bucketSize = Math.ceil(rows.length / maxPoints);
+            for (let i = 0; i < rows.length; i += bucketSize) {
+                const slice = rows.slice(i, i + bucketSize);
+                const avg = (fn) => Math.round((slice.reduce((a, b) => a + fn(b), 0) / slice.length) * 100) / 100;
+                const last = slice[slice.length - 1];
+                series.push({
+                    ts: last.ts,
+                    label: formatTsLabel(last.ts, range),
+                    cpuPct: avg((x) => x.cpuPct),
+                    memMb: avg((x) => x.memMb),
+                    memPct: avg((x) => x.memPct),
+                    netRxMb: last.netRxMb,
+                    netTxMb: last.netTxMb,
+                });
+            }
+        }
+        // Daily Peak Bar Chart data (up to 7 days)
+        const dayMap = new Map();
+        for (const r of rows) {
+            const d = new Date(r.ts);
+            const dayKey = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+            const entry = dayMap.get(dayKey) || { day: dayKey, peakCpu: 0, peakMemMb: 0, avgCpuSum: 0, count: 0 };
+            if (r.cpuPct > entry.peakCpu)
+                entry.peakCpu = r.cpuPct;
+            if (r.memMb > entry.peakMemMb)
+                entry.peakMemMb = r.memMb;
+            entry.avgCpuSum += r.cpuPct;
+            entry.count += 1;
+            dayMap.set(dayKey, entry);
+        }
+        const dailyBars = Array.from(dayMap.values()).map((d) => ({
+            day: d.day,
+            peakCpu: Math.round(d.peakCpu * 10) / 10,
+            avgCpu: Math.round((d.avgCpuSum / Math.max(1, d.count)) * 10) / 10,
+            peakMemMb: Math.round(d.peakMemMb * 10) / 10,
+        }));
+        const count = rows.length;
+        const avgCpu = count ? Math.round((rows.reduce((a, r) => a + r.cpuPct, 0) / count) * 10) / 10 : 0;
+        const peakCpu = count ? Math.round(Math.max(...rows.map((r) => r.cpuPct)) * 10) / 10 : 0;
+        const avgMemMb = count ? Math.round((rows.reduce((a, r) => a + r.memMb, 0) / count) * 10) / 10 : 0;
+        const peakMemMb = count ? Math.round(Math.max(...rows.map((r) => r.memMb)) * 10) / 10 : 0;
+        return {
+            ok: true,
+            containerName,
+            range,
+            storageEngine: conn ? 'sqlite (7-day retention)' : 'memory',
+            sampleCount: count,
+            stats: { avgCpu, peakCpu, avgMemMb, peakMemMb },
+            series,
+            dailyBars,
+        };
+    });
 }
 export async function getDockerMetricsSummary(range = '24h') {
-    const sinceTs = Date.now() - rangeToMs(range);
-    const conn = await getMetricsDb();
-    if (conn) {
-        const rows = conn
-            .prepare(`SELECT container_name as name,
-                ROUND(AVG(cpu_pct), 2) as avgCpu,
-                ROUND(MAX(cpu_pct), 2) as peakCpu,
-                ROUND(AVG(mem_mb), 1) as avgMemMb,
-                ROUND(MAX(mem_mb), 1) as peakMemMb,
-                COUNT(*) as samples
-         FROM container_metrics
-         WHERE ts >= ?
-         GROUP BY container_name
-         ORDER BY avgCpu DESC
-         LIMIT 20`)
-            .all(sinceTs);
-        return { ok: true, range, storageEngine: 'sqlite', containers: rows };
-    }
-    const map = new Map();
-    for (const s of memoryFallbackSamples) {
-        if (s.ts < sinceTs)
-            continue;
-        const e = map.get(s.containerName) || { cpuSum: 0, peakCpu: 0, memSum: 0, peakMemMb: 0, samples: 0 };
-        e.cpuSum += s.cpuPct;
-        if (s.cpuPct > e.peakCpu)
-            e.peakCpu = s.cpuPct;
-        e.memSum += s.memMb;
-        if (s.memMb > e.peakMemMb)
-            e.peakMemMb = s.memMb;
-        e.samples += 1;
-        map.set(s.containerName, e);
-    }
-    const containers = Array.from(map.entries())
-        .map(([name, e]) => ({
-        name,
-        avgCpu: Math.round((e.cpuSum / e.samples) * 100) / 100,
-        peakCpu: Math.round(e.peakCpu * 100) / 100,
-        avgMemMb: Math.round((e.memSum / e.samples) * 10) / 10,
-        peakMemMb: Math.round(e.peakMemMb * 10) / 10,
-        samples: e.samples,
-    }))
-        .sort((a, b) => b.avgCpu - a.avgCpu)
-        .slice(0, 20);
-    return { ok: true, range, storageEngine: 'memory', containers };
+    return metricsSummaryCache.getOrLoad(range, async () => {
+        const sinceTs = Date.now() - rangeToMs(range);
+        const conn = await getMetricsDb();
+        if (conn) {
+            const rows = conn
+                .prepare(`SELECT container_name as name,
+                  ROUND(AVG(cpu_pct), 2) as avgCpu,
+                  ROUND(MAX(cpu_pct), 2) as peakCpu,
+                  ROUND(AVG(mem_mb), 1) as avgMemMb,
+                  ROUND(MAX(mem_mb), 1) as peakMemMb,
+                  COUNT(*) as samples
+           FROM container_metrics
+           WHERE ts >= ?
+           GROUP BY container_name
+           ORDER BY avgCpu DESC
+           LIMIT 20`)
+                .all(sinceTs);
+            return { ok: true, range, storageEngine: 'sqlite', containers: rows };
+        }
+        const map = new Map();
+        for (const s of memoryFallbackSamples) {
+            if (s.ts < sinceTs)
+                continue;
+            const e = map.get(s.containerName) || { cpuSum: 0, peakCpu: 0, memSum: 0, peakMemMb: 0, samples: 0 };
+            e.cpuSum += s.cpuPct;
+            if (s.cpuPct > e.peakCpu)
+                e.peakCpu = s.cpuPct;
+            e.memSum += s.memMb;
+            if (s.memMb > e.peakMemMb)
+                e.peakMemMb = s.memMb;
+            e.samples += 1;
+            map.set(s.containerName, e);
+        }
+        const containers = Array.from(map.entries())
+            .map(([name, e]) => ({
+            name,
+            avgCpu: Math.round((e.cpuSum / e.samples) * 100) / 100,
+            peakCpu: Math.round(e.peakCpu * 100) / 100,
+            avgMemMb: Math.round((e.memSum / e.samples) * 10) / 10,
+            peakMemMb: Math.round(e.peakMemMb * 10) / 10,
+            samples: e.samples,
+        }))
+            .sort((a, b) => b.avgCpu - a.avgCpu)
+            .slice(0, 20);
+        return { ok: true, range, storageEngine: 'memory', containers };
+    });
 }
 function formatTsLabel(ts, range) {
     const d = new Date(ts);
@@ -340,10 +350,15 @@ function parseHttpLogLine(line) {
     return null;
 }
 export async function analyzeContainerHttpLogs(containerId, options = {}) {
+    const since = options.since || '24h';
     const tail = Math.min(Math.max(Number(options.tail) || 2000, 100), 5000);
+    const cacheKey = `${containerId}::${since}::${tail}`;
+    return httpAnalyticsCache.getOrLoad(cacheKey, () => computeContainerHttpLogs(containerId, since, tail), { forceRefresh: Boolean(options.fresh) });
+}
+async function computeContainerHttpLogs(containerId, since, tail) {
     const logRes = await getLocalDockerLogs(containerId, {
         tail,
-        since: options.since || '24h',
+        since,
         timestamps: true,
     });
     if (!logRes.ok) {

@@ -5,6 +5,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
+import { TtlCache } from '../perf.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -28,12 +29,32 @@ export interface InstalledApp {
 
 const iconCacheDir = path.join(os.tmpdir(), 'smartmac-app-icons');
 const resolvedIconMap = new Map<string, string | null>();
+const appPathExistsCache = new Map<string, boolean>();
+const appsCache = new TtlCache<InstalledApp[]>(60000, 2);
+const processesCache = new TtlCache<{
+  all: number;
+  running: number;
+  sleeping: number;
+  list: ProcessItem[];
+}>(2500, 2);
 let cachedAppsList: InstalledApp[] | null = null;
+
+function cachedExistsSync(p: string): boolean {
+  const hit = appPathExistsCache.get(p);
+  if (hit !== undefined) return hit;
+  const exists = fsSync.existsSync(p);
+  if (appPathExistsCache.size >= 500) {
+    const oldest = appPathExistsCache.keys().next().value;
+    if (oldest !== undefined) appPathExistsCache.delete(oldest);
+  }
+  appPathExistsCache.set(p, exists);
+  return exists;
+}
 
 function matchProcessToAppPath(procName: string, command: string, apps: InstalledApp[]): string | undefined {
   // 1. Check if command path directly contains `/something.app/`
   const match = (command || '').match(/(\/[^\n"]*?\.app)\b/i);
-  if (match && match[1] && fsSync.existsSync(match[1])) {
+  if (match && match[1] && cachedExistsSync(match[1])) {
     return match[1];
   }
 
@@ -58,101 +79,112 @@ export async function getTopProcesses(limit = 50): Promise<{
   sleeping: number;
   list: ProcessItem[];
 }> {
-  const [procs, apps] = await Promise.all([
-    si.processes(),
-    cachedAppsList ? Promise.resolve(cachedAppsList) : listInstalledApps(),
-  ]);
+  const full = await processesCache.getOrLoad('top', async () => {
+    const [procs, apps] = await Promise.all([
+      si.processes(),
+      cachedAppsList ? Promise.resolve(cachedAppsList) : listInstalledApps(),
+    ]);
 
-  const sorted = procs.list
-    .filter((p) => p.name && p.pid > 0)
-    .sort((a, b) => b.cpu - a.cpu || b.mem - a.mem)
-    .slice(0, limit)
-    .map((p) => ({
-      pid: p.pid,
-      name: p.name,
-      cpu: Math.round((p.cpu || 0) * 10) / 10,
-      mem: Math.round((p.mem || 0) * 10) / 10,
-      memRss: p.memRss || 0,
-      user: p.user || 'system',
-      state: p.state || 'running',
-      command: p.command || p.name,
-      appPath: matchProcessToAppPath(p.name, p.path || p.command || '', apps),
-    }));
+    const sorted = procs.list
+      .filter((p) => p.name && p.pid > 0)
+      .sort((a, b) => b.cpu - a.cpu || b.mem - a.mem)
+      .slice(0, 100)
+      .map((p) => ({
+        pid: p.pid,
+        name: p.name,
+        cpu: Math.round((p.cpu || 0) * 10) / 10,
+        mem: Math.round((p.mem || 0) * 10) / 10,
+        memRss: p.memRss || 0,
+        user: p.user || 'system',
+        state: p.state || 'running',
+        command: p.command || p.name,
+        appPath: matchProcessToAppPath(p.name, p.path || p.command || '', apps),
+      }));
+
+    return {
+      all: procs.all,
+      running: procs.running,
+      sleeping: procs.sleeping,
+      list: sorted,
+    };
+  });
 
   return {
-    all: procs.all,
-    running: procs.running,
-    sleeping: procs.sleeping,
-    list: sorted,
+    all: full.all,
+    running: full.running,
+    sleeping: full.sleeping,
+    list: full.list.slice(0, limit),
   };
 }
 
 export async function listInstalledApps(): Promise<InstalledApp[]> {
-  const apps: InstalledApp[] = [];
-  const platform = os.platform();
+  return appsCache.getOrLoad('apps', async () => {
+    const apps: InstalledApp[] = [];
+    const platform = os.platform();
 
-  if (platform === 'darwin') {
-    const dirs = [
-      { dir: '/Applications', isSystem: false },
-      { dir: '/System/Applications', isSystem: true },
-      { dir: '/System/Applications/Utilities', isSystem: true },
-    ];
-    for (const { dir, isSystem } of dirs) {
-      try {
-        const entries = await fs.readdir(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.endsWith('.app')) {
-            apps.push({
-              name: entry.name.replace(/\.app$/, ''),
-              path: path.join(dir, entry.name),
-              isSystem,
-            });
+    if (platform === 'darwin') {
+      const dirs = [
+        { dir: '/Applications', isSystem: false },
+        { dir: '/System/Applications', isSystem: true },
+        { dir: '/System/Applications/Utilities', isSystem: true },
+      ];
+      for (const { dir, isSystem } of dirs) {
+        try {
+          const entries = await fs.readdir(dir, { withFileTypes: true });
+          for (const entry of entries) {
+            if (entry.name.endsWith('.app')) {
+              apps.push({
+                name: entry.name.replace(/\.app$/, ''),
+                path: path.join(dir, entry.name),
+                isSystem,
+              });
+            }
           }
+        } catch {
+          // Ignore
         }
-      } catch {
-        // Ignore
+      }
+    } else if (platform === 'linux') {
+      const dirs = ['/usr/share/applications', path.join(os.homedir(), '.local/share/applications')];
+      for (const dir of dirs) {
+        try {
+          const entries = await fs.readdir(dir);
+          for (const name of entries) {
+            if (name.endsWith('.desktop')) {
+              apps.push({
+                name: name.replace(/\.desktop$/, ''),
+                path: path.join(dir, name),
+                isSystem: dir.startsWith('/usr'),
+              });
+            }
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    } else if (platform === 'win32') {
+      const dirs = [process.env.ProgramFiles || 'C:\\Program Files', process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'];
+      for (const dir of dirs) {
+        try {
+          const entries = await fs.readdir(dir, { withFileTypes: true });
+          for (const e of entries) {
+            if (e.isDirectory()) {
+              apps.push({
+                name: e.name,
+                path: path.join(dir, e.name),
+                isSystem: false,
+              });
+            }
+          }
+        } catch {
+          // Ignore
+        }
       }
     }
-  } else if (platform === 'linux') {
-    const dirs = ['/usr/share/applications', path.join(os.homedir(), '.local/share/applications')];
-    for (const dir of dirs) {
-      try {
-        const entries = await fs.readdir(dir);
-        for (const name of entries) {
-          if (name.endsWith('.desktop')) {
-            apps.push({
-              name: name.replace(/\.desktop$/, ''),
-              path: path.join(dir, name),
-              isSystem: dir.startsWith('/usr'),
-            });
-          }
-        }
-      } catch {
-        // Ignore
-      }
-    }
-  } else if (platform === 'win32') {
-    const dirs = [process.env.ProgramFiles || 'C:\\Program Files', process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'];
-    for (const dir of dirs) {
-      try {
-        const entries = await fs.readdir(dir, { withFileTypes: true });
-        for (const e of entries) {
-          if (e.isDirectory()) {
-            apps.push({
-              name: e.name,
-              path: path.join(dir, e.name),
-              isSystem: false,
-            });
-          }
-        }
-      } catch {
-        // Ignore
-      }
-    }
-  }
 
-  cachedAppsList = apps.sort((a, b) => a.name.localeCompare(b.name));
-  return cachedAppsList;
+    cachedAppsList = apps.sort((a, b) => a.name.localeCompare(b.name));
+    return cachedAppsList;
+  });
 }
 
 /**

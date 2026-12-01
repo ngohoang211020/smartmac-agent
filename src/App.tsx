@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import {
   Cpu,
   HardDrive,
@@ -56,19 +56,42 @@ import {
   Menu,
 } from 'lucide-react';
 import { Lang, translations } from './i18n';
-import { DockerComposePage } from './components/DockerComposePage';
-import { SecurityAuditPage } from './components/SecurityAuditPage';
-import { WebTerminalPage } from './components/WebTerminalPage';
-import { ClusterFleetPage } from './components/ClusterFleetPage';
-import { RemoteAccessPage } from './components/RemoteAccessPage';
-import { VpsRemotePage } from './components/VpsRemotePage';
-import { AlertsPage } from './components/AlertsPage';
-import { UserGuidePage } from './components/UserGuidePage';
-import { UptimeMonitorPage } from './components/UptimeMonitorPage';
 import { GlobalConfirmDialog, smartConfirm } from './components/ConfirmModal';
-import { AIAgentDrawer } from './components/AIAgentDrawer';
-import { FileExplorerPage } from './components/FileExplorerPage';
 import { TIMEZONE_OPTIONS, getStoredTimezone, setStoredTimezone } from './utils/timezone';
+
+const DockerComposePage = React.lazy(() =>
+  import('./components/DockerComposePage').then((m) => ({ default: m.DockerComposePage }))
+);
+const SecurityAuditPage = React.lazy(() =>
+  import('./components/SecurityAuditPage').then((m) => ({ default: React.memo(m.SecurityAuditPage) }))
+);
+const WebTerminalPage = React.lazy(() =>
+  import('./components/WebTerminalPage').then((m) => ({ default: React.memo(m.WebTerminalPage) }))
+);
+const ClusterFleetPage = React.lazy(() =>
+  import('./components/ClusterFleetPage').then((m) => ({ default: React.memo(m.ClusterFleetPage) }))
+);
+const RemoteAccessPage = React.lazy(() =>
+  import('./components/RemoteAccessPage').then((m) => ({ default: React.memo(m.RemoteAccessPage) }))
+);
+const VpsRemotePage = React.lazy(() =>
+  import('./components/VpsRemotePage').then((m) => ({ default: React.memo(m.VpsRemotePage) }))
+);
+const AlertsPage = React.lazy(() =>
+  import('./components/AlertsPage').then((m) => ({ default: m.AlertsPage }))
+);
+const UserGuidePage = React.lazy(() =>
+  import('./components/UserGuidePage').then((m) => ({ default: React.memo(m.UserGuidePage) }))
+);
+const UptimeMonitorPage = React.lazy(() =>
+  import('./components/UptimeMonitorPage').then((m) => ({ default: m.UptimeMonitorPage }))
+);
+const AIAgentDrawer = React.lazy(() =>
+  import('./components/AIAgentDrawer').then((m) => ({ default: React.memo(m.AIAgentDrawer) }))
+);
+const FileExplorerPage = React.lazy(() =>
+  import('./components/FileExplorerPage').then((m) => ({ default: React.memo(m.FileExplorerPage) }))
+);
 
 interface SystemSnapshot {
   timestamp: number;
@@ -299,7 +322,7 @@ export default function App() {
     }
   };
 
-  const loadClusterNodesList = async () => {
+  const loadClusterNodesList = useCallback(async () => {
     try {
       const res = await fetch('/api/cluster/nodes');
       const data = await res.json();
@@ -307,13 +330,22 @@ export default function App() {
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadClusterNodesList();
-    const timer = setInterval(loadClusterNodesList, 15000);
-    return () => clearInterval(timer);
-  }, []);
+    const timer = setInterval(() => {
+      if (!document.hidden) loadClusterNodesList();
+    }, 15000);
+    const onVisible = () => {
+      if (!document.hidden) loadClusterNodesList();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadClusterNodesList]);
 
   const activeNodeObj = clusterNodes.find((n) => n.id === activeNodeId) || null;
 
@@ -325,35 +357,53 @@ export default function App() {
     return n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q);
   });
 
-  const switchTargetNode = (nodeId: string) => {
-    setActiveNodeId(nodeId);
-    localStorage.setItem('smartmac_active_node', nodeId);
-    setVmMenuOpen(false);
-    setVmSearchQuery('');
-    setSnapshot(null);
-    setHistory([]);
-    const targetName =
-      nodeId === 'local'
-        ? masterLabel
-        : clusterNodes.find((n) => n.id === nodeId)?.name || nodeId;
-    showToast(
-      lang === 'vi'
-        ? `Đã chuyển toàn bộ ứng dụng sang: ${targetName}`
-        : `Switched entire app to: ${targetName}`
-    );
-    fetch('/api/system/snapshot')
-      .then((r) => r.json())
-      .then((d) => {
-        if (d && d.cpu) setSnapshot(d);
-      })
-      .catch(() => {});
-  };
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((text: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ text, type });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
+  }, []);
 
-  // Poll remote VM snapshot every 2.5s when viewing a remote VM node (local uses WebSocket)
+  const switchTargetNode = useCallback(
+    (nodeId: string) => {
+      setActiveNodeId(nodeId);
+      localStorage.setItem('smartmac_active_node', nodeId);
+      setVmMenuOpen(false);
+      setVmSearchQuery('');
+      setSnapshot(null);
+      setHistory([]);
+      const targetName =
+        nodeId === 'local'
+          ? masterLabel
+          : clusterNodes.find((n) => n.id === nodeId)?.name || nodeId;
+      showToast(
+        lang === 'vi'
+          ? `Đã chuyển toàn bộ ứng dụng sang: ${targetName}`
+          : `Switched entire app to: ${targetName}`
+      );
+      fetch('/api/system/snapshot')
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && d.cpu) setSnapshot(d);
+        })
+        .catch(() => {});
+    },
+    [clusterNodes, lang, showToast]
+  );
+
+  // Poll remote VM snapshot every 4s when viewing a remote VM node (paused when tab hidden, no overlap)
   useEffect(() => {
     if (activeNodeId === 'local') return;
     let alive = true;
+    let inFlight = false;
     const pull = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const res = await fetch('/api/system/snapshot');
         const snap = await res.json();
@@ -372,13 +422,20 @@ export default function App() {
         }
       } catch {
         // ignore
+      } finally {
+        inFlight = false;
       }
     };
     pull();
-    const timer = setInterval(pull, 2500);
+    const timer = setInterval(pull, 4000);
+    const onVisible = () => {
+      if (!document.hidden) pull();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [activeNodeId]);
   const [openMenuGroups, setOpenMenuGroups] = useState<{
@@ -488,7 +545,7 @@ export default function App() {
   const [unlockPinInput, setUnlockPinInput] = useState('');
   const [unlockErr, setUnlockErr] = useState('');
 
-  const checkSecurityStatus = async () => {
+  const checkSecurityStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/security/status');
       const data = await res.json();
@@ -500,11 +557,11 @@ export default function App() {
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   useEffect(() => {
     checkSecurityStatus();
-  }, []);
+  }, [checkSecurityStatus]);
 
   const handleUnlockWithPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -577,15 +634,17 @@ export default function App() {
   };
 
   useEffect(() => {
-    syncUnreadGmail3Days(false);
-    const interval = setInterval(() => syncUnreadGmail3Days(false), 60000);
-    return () => clearInterval(interval);
+    const bootTimer = setTimeout(() => {
+      if (!document.hidden) syncUnreadGmail3Days(false);
+    }, 2000);
+    const interval = setInterval(() => {
+      if (!document.hidden) syncUnreadGmail3Days(false);
+    }, 60000);
+    return () => {
+      clearTimeout(bootTimer);
+      clearInterval(interval);
+    };
   }, []);
-
-  const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
-    setToast({ text, type });
-    setTimeout(() => setToast(null), 4000);
-  };
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -593,6 +652,7 @@ export default function App() {
     const wsUrl = `${protocol}//${window.location.host}/ws`;
 
     const handleSnapshot = (snap: SystemSnapshot) => {
+      if (document.hidden) return;
       if ((localStorage.getItem('smartmac_active_node') || 'local') !== 'local') return;
       setSnapshot(snap);
       setHistory((prev) => [
@@ -632,6 +692,49 @@ export default function App() {
       if (ws) ws.close();
     };
   }, []);
+
+  const alertsSnapshotSummary = useMemo(() => {
+    if (!snapshot) return null;
+    const d0 = snapshot.disks?.[0];
+    return {
+      hostname: snapshot.hostname,
+      cpu: { currentLoad: snapshot.cpu.currentLoad },
+      memory: { usagePercent: snapshot.memory.usagePercent },
+      disks: d0 ? [{ mount: d0.mount, usePercent: d0.usePercent }] : [],
+    };
+  }, [
+    snapshot?.hostname,
+    snapshot?.cpu?.currentLoad,
+    snapshot?.memory?.usagePercent,
+    snapshot?.disks?.[0]?.mount,
+    snapshot?.disks?.[0]?.usePercent,
+  ]);
+
+  const handleOpenAgent = useCallback(() => setAgentOpen(true), []);
+  const handleCloseAgent = useCallback(() => setAgentOpen(false), []);
+  const handleConsumePendingAi = useCallback(() => setPendingAiRequest(null), []);
+  const handleOpenGmailConnect = useCallback(() => setActiveTab('social'), []);
+  const handleOpenNodeOverview = useCallback(
+    (id: string) => {
+      switchTargetNode(id);
+      setActiveTab('overview');
+    },
+    [switchTargetNode]
+  );
+  const handleOpenNodeDocker = useCallback(
+    (id: string) => {
+      switchTargetNode(id);
+      setActiveTab('docker');
+    },
+    [switchTargetNode]
+  );
+  const handleOpenNodeTerminal = useCallback(
+    (id: string) => {
+      switchTargetNode(id);
+      setActiveTab('terminal');
+    },
+    [switchTargetNode]
+  );
 
   const todayStr = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
@@ -1872,93 +1975,94 @@ export default function App() {
 
             {/* Active Tab View (keyed by activeNodeId so switching VMs cleanly reloads each module!) */}
             <React.Fragment key={activeNodeId}>
-              {activeTab === 'overview' && (
-                <SmartHROverviewTab
-                  t={t}
-                  snapshot={snapshot}
-                  history={history}
-                  onNavigate={setActiveTab}
-                  onOpenAgent={() => setAgentOpen(true)}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'docker' && (
-                <DockerComposePage
-                  lang={lang}
-                  activeNodeId={activeNodeId}
-                  clusterNodes={clusterNodes}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'uptime' && (
-                <UptimeMonitorPage lang={lang} onToast={showToast} />
-              )}
-              {activeTab === 'terminal' && (
-                <WebTerminalPage lang={lang} activeNodeId={activeNodeId} />
-              )}
-              {activeTab === 'security' && (
-                <SecurityAuditPage
-                  lang={lang}
-                  onSecurityUpdated={checkSecurityStatus}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'apps' && <AppsAndProcessesTab t={t} lang={lang} onToast={showToast} />}
-              {activeTab === 'files' && <FileExplorerPage lang={lang} onToast={showToast} />}
-              {activeTab === 'network' && <WifiAndNetworkTab t={t} lang={lang} snapshot={snapshot} onToast={showToast} />}
-              {activeTab === 'social' && <SocialHubTab t={t} lang={lang} onToast={showToast} />}
-              {activeTab === 'vps' && <VpsRemotePage lang={lang} onToast={showToast} />}
-              {activeTab === 'remote' && (
-                <RemoteAccessPage
-                  lang={lang}
-                  onSecurityUpdated={checkSecurityStatus}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'alerts' && (
-                <AlertsPage
-                  lang={lang}
-                  snapshot={snapshot}
-                  onOpenGmailConnect={() => setActiveTab('social')}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'guide' && (
-                <UserGuidePage lang={lang} onNavigate={setActiveTab} />
-              )}
-              {activeTab === 'cluster' && (
-                <ClusterFleetPage
-                  lang={lang}
-                  activeNodeId={activeNodeId}
-                  onOpenNodeOverview={(id) => {
-                    switchTargetNode(id);
-                    setActiveTab('overview');
-                  }}
-                  onOpenNodeDocker={(id) => {
-                    switchTargetNode(id);
-                    setActiveTab('docker');
-                  }}
-                  onOpenNodeTerminal={(id) => {
-                    switchTargetNode(id);
-                    setActiveTab('terminal');
-                  }}
-                  onNodesChanged={loadClusterNodesList}
-                  onToast={showToast}
-                />
-              )}
-              {activeTab === 'media' && <MediaStudioTab t={t} lang={lang} onToast={showToast} />}
+              <Suspense
+                fallback={
+                  <div className="bg-white p-10 rounded-xl border border-slate-200 text-center text-xs text-slate-400">
+                    {lang === 'vi' ? 'Đang tải giao diện...' : 'Loading view...'}
+                  </div>
+                }
+              >
+                {activeTab === 'overview' && (
+                  <SmartHROverviewTab
+                    t={t}
+                    snapshot={snapshot}
+                    history={history}
+                    onNavigate={setActiveTab}
+                    onOpenAgent={handleOpenAgent}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'docker' && (
+                  <DockerComposePage
+                    lang={lang}
+                    activeNodeId={activeNodeId}
+                    clusterNodes={clusterNodes}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'uptime' && (
+                  <UptimeMonitorPage lang={lang} onToast={showToast} />
+                )}
+                {activeTab === 'terminal' && (
+                  <WebTerminalPage lang={lang} activeNodeId={activeNodeId} />
+                )}
+                {activeTab === 'security' && (
+                  <SecurityAuditPage
+                    lang={lang}
+                    onSecurityUpdated={checkSecurityStatus}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'apps' && <AppsAndProcessesTab t={t} lang={lang} onToast={showToast} />}
+                {activeTab === 'files' && <FileExplorerPage lang={lang} onToast={showToast} />}
+                {activeTab === 'network' && <WifiAndNetworkTab t={t} lang={lang} snapshot={snapshot} onToast={showToast} />}
+                {activeTab === 'social' && <SocialHubTab t={t} lang={lang} onToast={showToast} />}
+                {activeTab === 'vps' && <VpsRemotePage lang={lang} onToast={showToast} />}
+                {activeTab === 'remote' && (
+                  <RemoteAccessPage
+                    lang={lang}
+                    onSecurityUpdated={checkSecurityStatus}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'alerts' && (
+                  <AlertsPage
+                    lang={lang}
+                    snapshot={alertsSnapshotSummary}
+                    onOpenGmailConnect={handleOpenGmailConnect}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'guide' && (
+                  <UserGuidePage lang={lang} onNavigate={setActiveTab} />
+                )}
+                {activeTab === 'cluster' && (
+                  <ClusterFleetPage
+                    lang={lang}
+                    activeNodeId={activeNodeId}
+                    onOpenNodeOverview={handleOpenNodeOverview}
+                    onOpenNodeDocker={handleOpenNodeDocker}
+                    onOpenNodeTerminal={handleOpenNodeTerminal}
+                    onNodesChanged={loadClusterNodesList}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === 'media' && <MediaStudioTab t={t} lang={lang} onToast={showToast} />}
+              </Suspense>
             </React.Fragment>
           </main>
 
           {agentOpen && (
-            <AIAgentDrawer
-              lang={lang}
-              activeNodeId={activeNodeId}
-              pendingRequest={pendingAiRequest}
-              onConsumePending={() => setPendingAiRequest(null)}
-              onClose={() => setAgentOpen(false)}
-              onToast={showToast}
-            />
+            <Suspense fallback={null}>
+              <AIAgentDrawer
+                lang={lang}
+                activeNodeId={activeNodeId}
+                pendingRequest={pendingAiRequest}
+                onConsumePending={handleConsumePendingAi}
+                onClose={handleCloseAgent}
+                onToast={showToast}
+              />
+            </Suspense>
           )}
         </div>
 

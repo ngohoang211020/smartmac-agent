@@ -45,36 +45,36 @@ export function resolveFriendlyHostname() {
 }
 export const FRIENDLY_HOSTNAME = resolveFriendlyHostname();
 let cachedStaticInfo = null;
+let staticInfoInFlight = null;
 export async function getStaticSystemInfo() {
-    if (!cachedStaticInfo) {
-        const [cpu, graphics, osInfo] = await Promise.all([
-            si.cpu(),
-            si.graphics(),
-            si.osInfo(),
-        ]);
-        cachedStaticInfo = { cpu, graphics, osInfo };
-    }
-    return cachedStaticInfo;
+    if (cachedStaticInfo)
+        return cachedStaticInfo;
+    if (staticInfoInFlight)
+        return staticInfoInFlight;
+    staticInfoInFlight = (async () => {
+        try {
+            const [cpu, graphics, osInfo] = await Promise.all([
+                si.cpu(),
+                si.graphics(),
+                si.osInfo(),
+            ]);
+            cachedStaticInfo = { cpu, graphics, osInfo };
+            return cachedStaticInfo;
+        }
+        finally {
+            staticInfoInFlight = null;
+        }
+    })();
+    return staticInfoInFlight;
 }
 let cachedSlowProbes = null;
-let cachedSnapshotResult = null;
-let snapshotInFlight = null;
-export async function getSystemSnapshot() {
-    if (cachedSnapshotResult && Date.now() - cachedSnapshotResult.ts < 2000) {
-        return cachedSnapshotResult.data;
-    }
-    if (snapshotInFlight)
-        return snapshotInFlight;
-    snapshotInFlight = (async () => {
-        const staticInfo = await getStaticSystemInfo();
-        const needSlowRefresh = !cachedSlowProbes || Date.now() - cachedSlowProbes.ts > 30000;
-        const [load, mem, netStats] = await Promise.all([
-            si.currentLoad(),
-            si.mem(),
-            si.networkStats().catch(() => []),
-        ]);
-        if (needSlowRefresh) {
-            const skipBattery = cachedSlowProbes && !cachedSlowProbes.battery.hasBattery && os.platform() === 'linux';
+let slowProbesInFlight = null;
+async function refreshSlowProbes() {
+    if (slowProbesInFlight)
+        return slowProbesInFlight;
+    slowProbesInFlight = (async () => {
+        try {
+            const skipBattery = Boolean(cachedSlowProbes && !cachedSlowProbes.battery.hasBattery && os.platform() === 'linux');
             const [temp, battery, fsSize] = await Promise.all([
                 os.platform() === 'linux'
                     ? Promise.resolve({ main: null })
@@ -91,9 +91,39 @@ export async function getSystemSnapshot() {
                     })),
                 si.fsSize().catch(() => []),
             ]);
-            cachedSlowProbes = { ts: Date.now(), temp, battery, fsSize };
+            const data = { ts: Date.now(), temp, battery, fsSize };
+            cachedSlowProbes = data;
+            return data;
         }
-        const { temp, battery, fsSize } = cachedSlowProbes;
+        finally {
+            slowProbesInFlight = null;
+        }
+    })();
+    return slowProbesInFlight;
+}
+let cachedSnapshotResult = null;
+let snapshotInFlight = null;
+export async function getSystemSnapshot() {
+    if (cachedSnapshotResult && Date.now() - cachedSnapshotResult.ts < 2000) {
+        return cachedSnapshotResult.data;
+    }
+    if (snapshotInFlight)
+        return snapshotInFlight;
+    snapshotInFlight = (async () => {
+        const needSlowRefresh = !cachedSlowProbes || Date.now() - cachedSlowProbes.ts > 30000;
+        const isColdStart = !cachedSlowProbes;
+        if (!isColdStart && needSlowRefresh) {
+            // Non-blocking background refresh so callers never stall every 30s
+            void refreshSlowProbes().catch(() => { });
+        }
+        const [staticInfo, load, mem, netStats, slowProbes] = await Promise.all([
+            getStaticSystemInfo(),
+            si.currentLoad(),
+            si.mem(),
+            si.networkStats().catch(() => []),
+            isColdStart ? refreshSlowProbes() : Promise.resolve(cachedSlowProbes),
+        ]);
+        const { temp, battery, fsSize } = slowProbes;
         const primaryNet = netStats.find((n) => n.rx_bytes > 0 || n.tx_bytes > 0) || netStats[0] || {
             iface: os.platform() === 'darwin' ? 'en0' : 'eth0',
             rx_sec: 0,

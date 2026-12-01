@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import {
   RefreshCw,
   Search,
@@ -28,7 +28,10 @@ import {
 } from 'lucide-react';
 import type { Lang } from '../i18n';
 import { smartConfirm } from './ConfirmModal';
-import { DockerAnalyticsPanel } from './DockerAnalyticsPanel';
+
+const DockerAnalyticsPanel = React.lazy(() =>
+  import('./DockerAnalyticsPanel').then((m) => ({ default: m.DockerAnalyticsPanel }))
+);
 
 interface DockerContainer {
   id: string;
@@ -87,7 +90,7 @@ function highlightMatch(line: string, query: string): React.ReactNode {
   );
 }
 
-export function DockerComposePage({
+export const DockerComposePage = React.memo(function DockerComposePage({
   lang,
   activeNodeId,
   clusterNodes,
@@ -132,10 +135,14 @@ export function DockerComposePage({
   const [logSince, setLogSince] = useState<string>('all');
   const [logLive, setLogLive] = useState(false);
   const [copiedLog, setCopiedLog] = useState(false);
+  const dockerPollInFlightRef = useRef(false);
+  const logsPollInFlightRef = useRef(false);
 
   const loadDocker = async (nodeId: string, silent = false) => {
+    if (silent && dockerPollInFlightRef.current) return;
     setSelectedNode(nodeId);
     if (!silent) setLoading(true);
+    dockerPollInFlightRef.current = true;
     try {
       const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(nodeId)}/docker`);
       const data = await res.json();
@@ -147,6 +154,7 @@ export function DockerComposePage({
       setContainers([]);
       setImages([]);
     } finally {
+      dockerPollInFlightRef.current = false;
       if (!silent) setLoading(false);
     }
   };
@@ -156,12 +164,13 @@ export function DockerComposePage({
     setSelectedImageIds(new Set());
   }, [activeNodeId]);
 
-  // Auto-refresh when viewing Live Metrics tab
+  // Auto-refresh when viewing Live Metrics tab (pauses when tab is hidden & prevents overlapping polls)
   useEffect(() => {
     if (subTab !== 'metrics' || !metricsLive) return;
     const timer = setInterval(() => {
+      if (document.hidden) return;
       loadDocker(selectedNode, true);
-    }, 3000);
+    }, 4000);
     return () => clearInterval(timer);
   }, [subTab, metricsLive, selectedNode]);
 
@@ -169,9 +178,11 @@ export function DockerComposePage({
     container: DockerContainer,
     opts?: { tail?: number; since?: string; silent?: boolean }
   ) => {
+    if (opts?.silent && logsPollInFlightRef.current) return;
     const tail = opts?.tail ?? logTail;
     const since = opts?.since ?? logSince;
     if (!opts?.silent) setLogLoading(true);
+    logsPollInFlightRef.current = true;
     try {
       const res = await fetch(`/api/cluster/nodes/${encodeURIComponent(selectedNode)}/docker/logs`, {
         method: 'POST',
@@ -188,6 +199,7 @@ export function DockerComposePage({
     } catch {
       setLogLines(['Failed to fetch container logs.']);
     } finally {
+      logsPollInFlightRef.current = false;
       if (!opts?.silent) setLogLoading(false);
     }
   };
@@ -195,6 +207,7 @@ export function DockerComposePage({
   useEffect(() => {
     if (!logTarget || !logLive) return;
     const timer = setInterval(() => {
+      if (document.hidden) return;
       fetchContainerLogs(logTarget, { silent: true });
     }, 3000);
     return () => clearInterval(timer);
@@ -737,7 +750,15 @@ export function DockerComposePage({
         </div>
       ) : subTab === 'analytics' ? (
         /* ================= 7-DAY METRICS CHARTS & HTTP ENDPOINT ANALYTICS ================= */
-        <DockerAnalyticsPanel lang={lang} containers={containers} />
+        <Suspense
+          fallback={
+            <div className="bg-white p-10 rounded-xl border border-slate-200 text-center text-xs text-slate-400">
+              {isVi ? 'Đang tải biểu đồ phân tích...' : 'Loading analytics panel...'}
+            </div>
+          }
+        >
+          <DockerAnalyticsPanel lang={lang} containers={containers} />
+        </Suspense>
       ) : subTab === 'metrics' ? (
         /* ================= DOZZLE-STYLE LIVE METRICS TABLE ================= */
         <div className="space-y-4">
@@ -1450,4 +1471,4 @@ export function DockerComposePage({
       )}
     </div>
   );
-}
+});

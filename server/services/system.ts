@@ -112,20 +112,32 @@ let cachedStaticInfo: {
   graphics: si.Systeminformation.GraphicsData;
   osInfo: si.Systeminformation.OsData;
 } | null = null;
+let staticInfoInFlight: Promise<{
+  cpu: si.Systeminformation.CpuData;
+  graphics: si.Systeminformation.GraphicsData;
+  osInfo: si.Systeminformation.OsData;
+}> | null = null;
 
 export async function getStaticSystemInfo() {
-  if (!cachedStaticInfo) {
-    const [cpu, graphics, osInfo] = await Promise.all([
-      si.cpu(),
-      si.graphics(),
-      si.osInfo(),
-    ]);
-    cachedStaticInfo = { cpu, graphics, osInfo };
-  }
-  return cachedStaticInfo;
+  if (cachedStaticInfo) return cachedStaticInfo;
+  if (staticInfoInFlight) return staticInfoInFlight;
+  staticInfoInFlight = (async () => {
+    try {
+      const [cpu, graphics, osInfo] = await Promise.all([
+        si.cpu(),
+        si.graphics(),
+        si.osInfo(),
+      ]);
+      cachedStaticInfo = { cpu, graphics, osInfo };
+      return cachedStaticInfo;
+    } finally {
+      staticInfoInFlight = null;
+    }
+  })();
+  return staticInfoInFlight;
 }
 
-let cachedSlowProbes: {
+type SlowProbesData = {
   ts: number;
   temp: { main: number | null };
   battery: {
@@ -137,29 +149,18 @@ let cachedSlowProbes: {
     cycleCount: number | null;
   };
   fsSize: si.Systeminformation.FsSizeData[];
-} | null = null;
+};
 
-let cachedSnapshotResult: { ts: number; data: SystemSnapshot } | null = null;
-let snapshotInFlight: Promise<SystemSnapshot> | null = null;
+let cachedSlowProbes: SlowProbesData | null = null;
+let slowProbesInFlight: Promise<SlowProbesData> | null = null;
 
-export async function getSystemSnapshot(): Promise<SystemSnapshot> {
-  if (cachedSnapshotResult && Date.now() - cachedSnapshotResult.ts < 2000) {
-    return cachedSnapshotResult.data;
-  }
-  if (snapshotInFlight) return snapshotInFlight;
-
-  snapshotInFlight = (async () => {
-    const staticInfo = await getStaticSystemInfo();
-    const needSlowRefresh = !cachedSlowProbes || Date.now() - cachedSlowProbes.ts > 30000;
-
-    const [load, mem, netStats] = await Promise.all([
-      si.currentLoad(),
-      si.mem(),
-      si.networkStats().catch(() => []),
-    ]);
-
-    if (needSlowRefresh) {
-      const skipBattery = cachedSlowProbes && !cachedSlowProbes.battery.hasBattery && os.platform() === 'linux';
+async function refreshSlowProbes(): Promise<SlowProbesData> {
+  if (slowProbesInFlight) return slowProbesInFlight;
+  slowProbesInFlight = (async () => {
+    try {
+      const skipBattery = Boolean(
+        cachedSlowProbes && !cachedSlowProbes.battery.hasBattery && os.platform() === 'linux'
+      );
       const [temp, battery, fsSize] = await Promise.all([
         os.platform() === 'linux'
           ? Promise.resolve({ main: null })
@@ -176,10 +177,43 @@ export async function getSystemSnapshot(): Promise<SystemSnapshot> {
             })),
         si.fsSize().catch(() => []),
       ]);
-      cachedSlowProbes = { ts: Date.now(), temp, battery, fsSize };
+      const data: SlowProbesData = { ts: Date.now(), temp, battery, fsSize };
+      cachedSlowProbes = data;
+      return data;
+    } finally {
+      slowProbesInFlight = null;
+    }
+  })();
+  return slowProbesInFlight;
+}
+
+let cachedSnapshotResult: { ts: number; data: SystemSnapshot } | null = null;
+let snapshotInFlight: Promise<SystemSnapshot> | null = null;
+
+export async function getSystemSnapshot(): Promise<SystemSnapshot> {
+  if (cachedSnapshotResult && Date.now() - cachedSnapshotResult.ts < 2000) {
+    return cachedSnapshotResult.data;
+  }
+  if (snapshotInFlight) return snapshotInFlight;
+
+  snapshotInFlight = (async () => {
+    const needSlowRefresh = !cachedSlowProbes || Date.now() - cachedSlowProbes.ts > 30000;
+    const isColdStart = !cachedSlowProbes;
+
+    if (!isColdStart && needSlowRefresh) {
+      // Non-blocking background refresh so callers never stall every 30s
+      void refreshSlowProbes().catch(() => {});
     }
 
-    const { temp, battery, fsSize } = cachedSlowProbes!;
+    const [staticInfo, load, mem, netStats, slowProbes] = await Promise.all([
+      getStaticSystemInfo(),
+      si.currentLoad(),
+      si.mem(),
+      si.networkStats().catch(() => []),
+      isColdStart ? refreshSlowProbes() : Promise.resolve(cachedSlowProbes!),
+    ]);
+
+    const { temp, battery, fsSize } = slowProbes;
 
   const primaryNet = netStats.find((n) => n.rx_bytes > 0 || n.tx_bytes > 0) || netStats[0] || {
     iface: os.platform() === 'darwin' ? 'en0' : 'eth0',

@@ -86,7 +86,7 @@ function normalizeUiAlertConfig(raw?: Partial<AlertConfig> | null): AlertConfig 
   };
 }
 
-export function AlertsPage({
+export const AlertsPage = React.memo(function AlertsPage({
   lang,
   snapshot,
   onOpenGmailConnect,
@@ -120,7 +120,7 @@ export function AlertsPage({
     try {
       const [res, dRes] = await Promise.all([
         fetch('/api/alerts/config'),
-        fetch('/api/cluster/nodes/local/docker').catch(() => null),
+        fetch('/api/cluster/nodes/local/docker?lite=1').catch(() => null),
       ]);
       const data = await res.json();
       if (data.config) {
@@ -1381,4 +1381,4 @@ export function AlertsPage({
       </div>
     </div>
   );
-}
+});

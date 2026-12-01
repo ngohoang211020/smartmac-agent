@@ -297,7 +297,7 @@ export function AIAgentDrawer({
 
   useEffect(() => {
     setTargetContainer('');
-    fetch(`/api/cluster/nodes/${encodeURIComponent(activeNodeId || 'local')}/docker`)
+    fetch(`/api/cluster/nodes/${encodeURIComponent(activeNodeId || 'local')}/docker?lite=1`)
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.containers)) {

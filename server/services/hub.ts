@@ -67,25 +67,42 @@ export async function regenerateHubToken(): Promise<string> {
 }
 
 let hubNodesCache: { ts: number; nodes: HubRemoteNode[] } = { ts: 0, nodes: [] };
+let hubNodesInFlight: Promise<HubRemoteNode[]> | null = null;
 
 export async function fetchHubNodes(forceFresh = false): Promise<HubRemoteNode[]> {
-  if (!forceFresh && Date.now() - hubNodesCache.ts < 1500 && hubNodesCache.nodes.length > 0) {
+  if (!forceFresh && Date.now() - hubNodesCache.ts < 3000 && hubNodesCache.nodes.length > 0) {
     return hubNodesCache.nodes;
   }
-  try {
-    const token = await getOrCreateHubToken();
-    const res = await fetch(`${DEFAULT_HUB_URL.replace(/\/$/, '')}/hub/nodes`, {
-      headers: { 'x-hub-token': token },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!res.ok) return hubNodesCache.nodes;
-    const data: any = await res.json();
-    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
-    hubNodesCache = { ts: Date.now(), nodes };
-    return nodes;
-  } catch {
-    return hubNodesCache.nodes;
+  if (!forceFresh && hubNodesInFlight) {
+    return hubNodesInFlight;
   }
+
+  let loadPromise: Promise<HubRemoteNode[]> | undefined;
+  loadPromise = (async () => {
+    try {
+      const token = await getOrCreateHubToken();
+      const res = await fetch(`${DEFAULT_HUB_URL.replace(/\/$/, '')}/hub/nodes`, {
+        headers: { 'x-hub-token': token },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return hubNodesCache.nodes;
+      const data: any = await res.json();
+      const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+      hubNodesCache = { ts: Date.now(), nodes };
+      return nodes;
+    } catch {
+      return hubNodesCache.nodes;
+    } finally {
+      if (hubNodesInFlight === loadPromise) {
+        hubNodesInFlight = null;
+      }
+    }
+  })();
+
+  if (!forceFresh) {
+    hubNodesInFlight = loadPromise;
+  }
+  return loadPromise;
 }
 
 export async function deleteHubNode(nodeId: string): Promise<boolean> {
@@ -138,17 +155,25 @@ export async function dispatchHubCommand(
 
     const cmdId = queueData.cmdId;
     const deadline = Date.now() + 18000;
+    const fallbackBackoffs = [120, 180, 250, 300];
+    let attempt = 0;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 450));
-      const pollRes = await fetch(`${hubBase}/hub/result/${encodeURIComponent(cmdId)}`, {
+      const pollStarted = Date.now();
+      const pollRes = await fetch(`${hubBase}/hub/result/${encodeURIComponent(cmdId)}?wait=1`, {
         headers: { 'x-hub-token': token },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(6500),
       });
       if (pollRes.ok) {
         const pollData: any = await pollRes.json();
         if (pollData.ready) {
           return { ok: Boolean(pollData.ok), output: String(pollData.output || '') };
         }
+      }
+      // If an older Worker responded immediately without holding the ?wait=1 connection, use short backoff
+      if (Date.now() - pollStarted < 1500) {
+        const waitMs = fallbackBackoffs[Math.min(attempt, fallbackBackoffs.length - 1)];
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, waitMs));
       }
     }
     return { ok: false, output: 'Timed out waiting for remote VM agent to respond (18s).' };
@@ -287,28 +312,76 @@ export function startHubAgentLoopIfConfigured() {
   const nodeName = (process.env.SMARTMAC_NODE_NAME || FRIENDLY_HOSTNAME || os.hostname()).trim();
   const nodeId = `hub-${nodeName.replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase()}`;
 
-  console.log(`🔗 SmartMac Reverse Agent active (ultra-low-CPU mode) -> reporting as "${nodeName}" to ${hubBase}`);
+  console.log(`🔗 SmartMac Reverse Agent active (adaptive burst-poll mode) -> reporting as "${nodeName}" to ${hubBase}`);
 
   // Tiered caching so we NEVER pile up subprocesses or burn CPU on small VMs:
-  // - Heartbeat & command pickup: every 3s (0 subprocesses!)
-  // - System snapshot: refreshed every 10s
-  // - Docker containers + stats: refreshed every 15s (or immediately after a docker_action)
+  // - Heartbeat & command pickup: 450ms burst when active, 2000ms when idle (0 subprocesses!)
+  // - System snapshot: refreshed every 6s (active) / 12s (idle)
+  // - Docker containers + stats: refreshed every 10s (active) / 20s (idle), or immediately after docker_action
   let cachedSnapshot: any = null;
   let lastSnapshotAt = 0;
   let cachedDocker: { containers: any[]; images: any[] } = { containers: [], images: [] };
   let lastDockerAt = 0;
+  let lastCommandAt = 0;
+
+  const postHubResult = (cmdId: string, result: { ok: boolean; output: string }) =>
+    fetch(`${hubBase}/hub/result`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-hub-token': hubToken,
+      },
+      body: JSON.stringify({ cmdId, ok: result.ok, output: result.output }),
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => {});
+
+  const executeHttpProxyCmd = async (cmd: any): Promise<{ ok: boolean; output: string }> => {
+    try {
+      const localPort = Number(process.env.PORT) || 4000;
+      const targetPath = String(cmd.path || '/api/system/snapshot');
+      if (!targetPath.startsWith('/api/')) {
+        return { ok: false, output: 'Only /api/* routes are allowed for http_proxy' };
+      }
+      const method = String(cmd.method || 'GET').toUpperCase();
+      const localRes = await fetch(`http://127.0.0.1:${localPort}${targetPath}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-hub-internal-token': hubToken,
+        },
+        body: method !== 'GET' && method !== 'HEAD' && cmd.body ? String(cmd.body) : undefined,
+        signal: AbortSignal.timeout(12000),
+      });
+      const contentType = localRes.headers.get('content-type') || 'application/json';
+      const bodyText = await localRes.text();
+      return {
+        ok: true,
+        output: JSON.stringify({
+          status: localRes.status,
+          contentType,
+          body: bodyText.slice(0, 240000),
+        }),
+      };
+    } catch (err: any) {
+      return { ok: false, output: err?.message || 'Local http_proxy failed' };
+    }
+  };
 
   const tick = async () => {
     try {
       const now = Date.now();
-      if (!cachedSnapshot || now - lastSnapshotAt >= 10000) {
+      const isActive = now - lastCommandAt < 25_000;
+      const snapInterval = isActive ? 6000 : 12000;
+      const dockerInterval = isActive ? 10000 : 20000;
+
+      if (!cachedSnapshot || now - lastSnapshotAt >= snapInterval) {
         const snap = await getSystemSnapshot().catch(() => null);
         if (snap) {
           cachedSnapshot = snap;
           lastSnapshotAt = Date.now();
         }
       }
-      if (now - lastDockerAt >= 15000) {
+      if (now - lastDockerAt >= dockerInterval) {
         const docker = await listLocalDockerContainers().catch(() => null);
         if (docker) {
           cachedDocker = { containers: docker.containers, images: docker.images };
@@ -346,45 +419,29 @@ export function startHubAgentLoopIfConfigured() {
       if (!hbRes.ok) return;
       const data: any = await hbRes.json();
       const cmds: any[] = Array.isArray(data.commands) ? data.commands : [];
+      if (cmds.length > 0) {
+        lastCommandAt = Date.now();
+      }
 
-      for (const cmd of cmds) {
+      const httpProxyCmds = cmds.filter((c) => c.kind === 'http_proxy');
+      const sequentialCmds = cmds.filter((c) => c.kind !== 'http_proxy');
+
+      // Run http_proxy read/API commands concurrently and report each immediately
+      const proxyTasks = Promise.all(
+        httpProxyCmds.map(async (cmd) => {
+          const result = await executeHttpProxyCmd(cmd);
+          await postHubResult(cmd.cmdId, result);
+        })
+      );
+
+      // Run mutating / shell commands sequentially to preserve ordering
+      for (const cmd of sequentialCmds) {
         let result: { ok: boolean; output: string };
         let shouldSyncDockerNow = false;
         if (cmd.kind === 'docker_action') {
           result = await runLocalDockerAction(String(cmd.containerId || ''), cmd.action);
           if (cmd.action !== 'logs') {
             shouldSyncDockerNow = true;
-          }
-        } else if (cmd.kind === 'http_proxy') {
-          try {
-            const localPort = Number(process.env.PORT) || 4000;
-            const targetPath = String(cmd.path || '/api/system/snapshot');
-            if (!targetPath.startsWith('/api/')) {
-              result = { ok: false, output: 'Only /api/* routes are allowed for http_proxy' };
-            } else {
-              const method = String(cmd.method || 'GET').toUpperCase();
-              const localRes = await fetch(`http://127.0.0.1:${localPort}${targetPath}`, {
-                method,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-hub-internal-token': hubToken,
-                },
-                body: method !== 'GET' && method !== 'HEAD' && cmd.body ? String(cmd.body) : undefined,
-                signal: AbortSignal.timeout(12000),
-              });
-              const contentType = localRes.headers.get('content-type') || 'application/json';
-              const bodyText = await localRes.text();
-              result = {
-                ok: true,
-                output: JSON.stringify({
-                  status: localRes.status,
-                  contentType,
-                  body: bodyText.slice(0, 240000),
-                }),
-              };
-            }
-          } catch (err: any) {
-            result = { ok: false, output: err?.message || 'Local http_proxy failed' };
           }
         } else {
           const cmdStr = String(cmd.command || '');
@@ -402,7 +459,7 @@ export function startHubAgentLoopIfConfigured() {
         // Push updated Docker state to Hub BEFORE returning result so UI auto-syncs immediately!
         if (shouldSyncDockerNow) {
           invalidateDockerCache();
-          const freshDocker = await listLocalDockerContainers().catch(() => null);
+          const freshDocker = await listLocalDockerContainers({ forceRefresh: true }).catch(() => null);
           if (freshDocker) {
             cachedDocker = { containers: freshDocker.containers, images: freshDocker.images };
             lastDockerAt = Date.now();
@@ -432,21 +489,16 @@ export function startHubAgentLoopIfConfigured() {
           }
         }
 
-        await fetch(`${hubBase}/hub/result`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-hub-token': hubToken,
-          },
-          body: JSON.stringify({ cmdId: cmd.cmdId, ok: result.ok, output: result.output }),
-          signal: AbortSignal.timeout(6000),
-        }).catch(() => {});
+        await postHubResult(cmd.cmdId, result);
       }
+
+      await proxyTasks;
     } catch {
       // retry next tick
     } finally {
-      // Sequential scheduling: NEVER overlaps previous tick!
-      setTimeout(tick, 3000);
+      // Sequential scheduling: NEVER overlaps previous tick; burst-polls during active interactions
+      const nextDelay = Date.now() - lastCommandAt < 25_000 ? 450 : 2000;
+      setTimeout(tick, nextDelay);
     }
   };
 

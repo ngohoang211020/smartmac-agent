@@ -1,11 +1,15 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import zlib from 'zlib';
+import { promisify } from 'util';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { shouldCompressContentType } from './perf.js';
+const gzipAsync = promisify(zlib.gzip);
 import { getSystemSnapshot, runQuickSystemAction } from './services/system.js';
 import { getTopProcesses, listInstalledApps, launchApplication, quitApplication, killProcessByPid, getAppIconPngPath, uninstallApplication, } from './services/processes.js';
 import { getBookmarks, listDirectory, readFilePreview, readFileForDownload, saveTextFile, saveUploadedBase64File, createFolder, renameEntry, moveToTrash, revealInFinder, searchFilesInDir, } from './services/files.js';
@@ -38,6 +42,41 @@ app.use(cors({
 }));
 // ---express.json({ limit: '50mb' }) for video/audio recording uploads ---
 app.use(express.json({ limit: '50mb' }));
+// Lightweight Gzip compression for /api JSON & text payloads >= 1024 bytes
+app.use('/api', (req, res, next) => {
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (!acceptEnc.includes('gzip'))
+        return next();
+    const origSend = res.send.bind(res);
+    res.send = function (body) {
+        if (res.headersSent || res.getHeader('content-encoding')) {
+            return origSend(body);
+        }
+        if (body !== null && body !== undefined && typeof body !== 'string' && !Buffer.isBuffer(body)) {
+            return origSend(body);
+        }
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body ?? ''), 'utf-8');
+        const ct = String(res.getHeader('content-type') || (typeof body === 'string' ? 'text/html' : 'application/octet-stream'));
+        if (buf.length < 1024 || !shouldCompressContentType(ct)) {
+            return origSend(body);
+        }
+        gzipAsync(buf, { level: 4 })
+            .then((gz) => {
+            if (res.headersSent)
+                return;
+            res.setHeader('Content-Encoding', 'gzip');
+            res.setHeader('Vary', 'Accept-Encoding');
+            res.removeHeader('Content-Length');
+            origSend(gz);
+        })
+            .catch(() => {
+            if (!res.headersSent)
+                origSend(body);
+        });
+        return res;
+    };
+    next();
+});
 app.use('/api', adminPinAuthGuard);
 // --- TRANSPARENT MULTI-VM TARGET NODE PROXY MIDDLEWARE ---
 // When the UI selects a remote VM in the top VM Switcher Bar, it sends `x-target-node: <nodeId>`.
@@ -757,9 +796,10 @@ app.get('/api/docker/analytics/http', async (req, res) => {
         const containerId = String(req.query.container || '').trim();
         const since = String(req.query.since || '24h').trim();
         const tail = Number(req.query.tail) || 2000;
+        const fresh = req.query.fresh === '1';
         if (!containerId)
             return res.status(400).json({ ok: false, error: 'Missing container query param' });
-        const data = await analyzeContainerHttpLogs(containerId, { since, tail });
+        const data = await analyzeContainerHttpLogs(containerId, { since, tail, fresh });
         res.json(data);
     }
     catch (err) {
@@ -799,8 +839,11 @@ app.post('/api/cluster/hub/regenerate', async (_req, res) => {
     const token = await regenerateHubToken();
     res.json({ ok: true, token, hubUrl: DEFAULT_HUB_URL });
 });
-app.get('/api/cluster/nodes', async (_req, res) => {
-    const [directNodes, hubNodes] = await Promise.all([listClusterNodes(), fetchHubNodes(true)]);
+app.get('/api/cluster/nodes', async (req, res) => {
+    const [directNodes, hubNodes] = await Promise.all([
+        listClusterNodes(),
+        fetchHubNodes(req.query.fresh === '1'),
+    ]);
     res.json({
         nodes: [
             ...hubNodes.map((h) => ({
@@ -837,9 +880,12 @@ app.delete('/api/cluster/nodes/:id', async (req, res) => {
     const nodes = await deleteClusterNode(req.params.id);
     res.json({ ok: true, nodes });
 });
-app.get('/api/cluster/fleet', async (_req, res) => {
+app.get('/api/cluster/fleet', async (req, res) => {
     try {
-        const [directFleet, hubNodes] = await Promise.all([pollAllClusterNodes(), fetchHubNodes(true)]);
+        const [directFleet, hubNodes] = await Promise.all([
+            pollAllClusterNodes(),
+            fetchHubNodes(req.query.fresh === '1'),
+        ]);
         const hubFleet = hubNodes.map((h) => ({
             nodeId: h.nodeId,
             name: h.name,
@@ -860,11 +906,13 @@ app.get('/api/cluster/fleet', async (_req, res) => {
     }
 });
 app.get('/api/cluster/nodes/:id/docker', async (req, res) => {
+    const lite = req.query.lite === '1';
+    const forceRefresh = req.query.fresh === '1';
     if (req.params.id === 'local') {
-        return res.json(await listLocalDockerContainers());
+        return res.json(await listLocalDockerContainers({ lite, forceRefresh }));
     }
     if (req.params.id.startsWith('hub-')) {
-        const hubNodes = await fetchHubNodes(true);
+        const hubNodes = await fetchHubNodes(forceRefresh);
         const found = hubNodes.find((h) => h.nodeId === req.params.id);
         if (!found)
             return res.json({ available: false, containers: [], images: [] });
@@ -1033,10 +1081,67 @@ app.post('/api/agent/chat', async (req, res) => {
 // --- SERVE BUNDLED PRODUCTION FRONTEND FOR SINGLE-COMMAND CLI ---
 const distDir = path.resolve(__dirname, '../dist');
 if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir));
+    const assetsDir = path.join(distDir, 'assets');
+    const assetCache = new Map();
+    const guessAssetContentType = (filePath) => {
+        if (filePath.endsWith('.js') || filePath.endsWith('.mjs'))
+            return 'application/javascript; charset=utf-8';
+        if (filePath.endsWith('.css'))
+            return 'text/css; charset=utf-8';
+        if (filePath.endsWith('.svg'))
+            return 'image/svg+xml';
+        if (filePath.endsWith('.json'))
+            return 'application/json; charset=utf-8';
+        if (filePath.endsWith('.woff2'))
+            return 'font/woff2';
+        return 'application/octet-stream';
+    };
+    app.get('/assets/*', async (req, res, next) => {
+        try {
+            const rel = req.path.replace(/^\/assets\//, '');
+            if (!rel || rel.includes('..') || rel.includes('\0'))
+                return next();
+            const fullPath = path.resolve(assetsDir, rel);
+            if (!fullPath.startsWith(assetsDir + path.sep))
+                return next();
+            let cached = assetCache.get(rel);
+            if (!cached) {
+                const stat = await fs.promises.stat(fullPath).catch(() => null);
+                if (!stat || !stat.isFile())
+                    return next();
+                const raw = await fs.promises.readFile(fullPath);
+                const contentType = guessAssetContentType(fullPath);
+                const gz = shouldCompressContentType(contentType) ? await gzipAsync(raw, { level: 6 }) : raw;
+                cached = { raw, gz, contentType };
+                if (assetCache.size < 64) {
+                    assetCache.set(rel, cached);
+                }
+            }
+            res.setHeader('Content-Type', cached.contentType);
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Vary', 'Accept-Encoding');
+            const acceptEnc = String(req.headers['accept-encoding'] || '');
+            if (acceptEnc.includes('gzip') && cached.gz !== cached.raw && cached.gz.length < cached.raw.length) {
+                res.setHeader('Content-Encoding', 'gzip');
+                return res.send(cached.gz);
+            }
+            return res.send(cached.raw);
+        }
+        catch {
+            return next();
+        }
+    });
+    app.use(express.static(distDir, {
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+                res.setHeader('Cache-Control', 'no-cache');
+            }
+        },
+    }));
     app.get('*', (req, res, next) => {
         if (req.path.startsWith('/api') || req.path.startsWith('/ws'))
             return next();
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(distDir, 'index.html'));
     });
 }
@@ -1131,4 +1236,9 @@ server.on('error', (err) => {
 });
 server.listen(currentPort, HOST, () => {
     console.log(`SmartMac Agent Server listening securely on http://${HOST}:${currentPort} (Loopback Protected)`);
+    // Non-blocking warm-up so first UI open immediately hits warm snapshot & Docker caches
+    setTimeout(() => {
+        getSystemSnapshot().catch(() => { });
+        listLocalDockerContainers().catch(() => { });
+    }, 250);
 });

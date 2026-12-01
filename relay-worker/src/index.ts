@@ -39,6 +39,7 @@ export class SmartMacHubRoom {
   private nodes = new Map<string, HubNodeRecord>();
   private pendingCmds = new Map<string, HubPendingCmd[]>();
   private results = new Map<string, { ok: boolean; output: string; finishedAt: number }>();
+  private resultWaiters = new Map<string, Array<(res: { ok: boolean; output: string }) => void>>();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -73,11 +74,25 @@ export class SmartMacHubRoom {
     if (request.method === 'POST' && url.pathname === '/hub/result') {
       const body = (await request.json()) as { cmdId?: string; ok?: boolean; output?: string };
       if (body.cmdId) {
-        this.results.set(body.cmdId, {
+        const payload = {
           ok: Boolean(body.ok),
           output: String(body.output || '').slice(0, 256000),
+        };
+        this.results.set(body.cmdId, {
+          ...payload,
           finishedAt: Date.now(),
         });
+        const waiters = this.resultWaiters.get(body.cmdId);
+        if (waiters && waiters.length > 0) {
+          this.resultWaiters.delete(body.cmdId);
+          for (const resolve of waiters) {
+            try {
+              resolve(payload);
+            } catch {
+              // ignore
+            }
+          }
+        }
         // Prune old results > 5m
         const cutoff = Date.now() - 5 * 60 * 1000;
         for (const [k, v] of this.results.entries()) {
@@ -137,12 +152,42 @@ export class SmartMacHubRoom {
       return jsonResponse({ ok: true, cmdId });
     }
 
-    // 6. Master UI polls for command result
+    // 6. Master UI polls for command result (supports ?wait=1 long-poll up to 4s)
     if (request.method === 'GET' && url.pathname.startsWith('/hub/result/')) {
       const cmdId = decodeURIComponent(url.pathname.slice('/hub/result/'.length));
       const res = this.results.get(cmdId);
-      if (!res) return jsonResponse({ ready: false });
-      return jsonResponse({ ready: true, ok: res.ok, output: res.output });
+      if (res) {
+        return jsonResponse({ ready: true, ok: res.ok, output: res.output });
+      }
+      if (url.searchParams.get('wait') === '1') {
+        const waited = await new Promise<{ ok: boolean; output: string } | null>((resolve) => {
+          let settled = false;
+          const finish = (val: { ok: boolean; output: string } | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(val);
+          };
+          const waiter = (val: { ok: boolean; output: string }) => finish(val);
+          const list = this.resultWaiters.get(cmdId) || [];
+          list.push(waiter);
+          this.resultWaiters.set(cmdId, list);
+
+          const timer = setTimeout(() => {
+            const current = this.resultWaiters.get(cmdId);
+            if (current) {
+              const next = current.filter((w) => w !== waiter);
+              if (next.length > 0) this.resultWaiters.set(cmdId, next);
+              else this.resultWaiters.delete(cmdId);
+            }
+            finish(null);
+          }, 4000);
+        });
+        if (waited) {
+          return jsonResponse({ ready: true, ok: waited.ok, output: waited.output });
+        }
+      }
+      return jsonResponse({ ready: false });
     }
 
     return jsonResponse({ ok: false, message: 'Unknown hub endpoint' }, 404);

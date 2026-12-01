@@ -54,25 +54,50 @@ export async function getLocalNodeTelemetry() {
     };
 }
 let dockerListCache = null;
+let dockerListInFlight = null;
+let dockerLiteCache = null;
+let dockerLiteInFlight = null;
 export function invalidateDockerCache() {
     dockerListCache = null;
+    dockerLiteCache = null;
 }
-let dockerListInFlight = null;
-export async function listLocalDockerContainers() {
-    if (dockerListCache && Date.now() - dockerListCache.ts < 5000) {
-        return dockerListCache.data;
-    }
+const DOCKER_PS_FORMAT = '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}';
+function parseDockerPsLines(stdout, statsMap) {
+    return (stdout || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((line) => {
+        const [id, name, image, status, state, ports, size, createdAt, networks, composeProject, composeService,] = line.split('||');
+        const st = statsMap?.get((id || '').trim().slice(0, 12));
+        return {
+            id: id || '',
+            name: name || '',
+            image: image || '',
+            status: status || '',
+            state: (state || '').toLowerCase(),
+            ports: ports || '',
+            size: size || '--',
+            createdAt: createdAt || '',
+            networks: networks || '',
+            composeProject: composeProject || '',
+            composeService: composeService || '',
+            cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
+            memUsage: st?.memUsage || '--',
+            memPercent: st?.memPercent || '--',
+            netIO: st?.netIO || '--',
+            blockIO: st?.blockIO || '--',
+            pids: st?.pids || '0',
+        };
+    });
+}
+async function fetchFullLocalDocker() {
     if (dockerListInFlight)
         return dockerListInFlight;
     dockerListInFlight = (async () => {
         try {
             const [psRes, statsRes, imagesRes] = await Promise.all([
-                execFileAsync('docker', [
-                    'ps',
-                    '-a',
-                    '--format',
-                    '{{.ID}}||{{.Names}}||{{.Image}}||{{.Status}}||{{.State}}||{{.Ports}}||{{.Size}}||{{.RunningFor}}||{{.Networks}}||{{.Label "com.docker.compose.project"}}||{{.Label "com.docker.compose.service"}}',
-                ], { timeout: 8000 }),
+                execFileAsync('docker', ['ps', '-a', '--format', DOCKER_PS_FORMAT], { timeout: 8000 }),
                 execFileAsync('docker', [
                     'stats',
                     '--no-stream',
@@ -95,33 +120,7 @@ export async function listLocalDockerContainers() {
                     });
                 }
             }
-            const containers = (psRes.stdout || '')
-                .split('\n')
-                .map((l) => l.trim())
-                .filter(Boolean)
-                .map((line) => {
-                const [id, name, image, status, state, ports, size, createdAt, networks, composeProject, composeService,] = line.split('||');
-                const st = statsMap.get((id || '').trim().slice(0, 12));
-                return {
-                    id: id || '',
-                    name: name || '',
-                    image: image || '',
-                    status: status || '',
-                    state: (state || '').toLowerCase(),
-                    ports: ports || '',
-                    size: size || '--',
-                    createdAt: createdAt || '',
-                    networks: networks || '',
-                    composeProject: composeProject || '',
-                    composeService: composeService || '',
-                    cpuPercent: st?.cpuPercent || (state?.toLowerCase() === 'running' ? '0.0%' : '--'),
-                    memUsage: st?.memUsage || '--',
-                    memPercent: st?.memPercent || '--',
-                    netIO: st?.netIO || '--',
-                    blockIO: st?.blockIO || '--',
-                    pids: st?.pids || '0',
-                };
-            });
+            const containers = parseDockerPsLines(psRes.stdout || '', statsMap);
             const usedImageRefs = new Set();
             for (const c of containers) {
                 const ref = (c.image || '').trim();
@@ -167,6 +166,50 @@ export async function listLocalDockerContainers() {
     finally {
         dockerListInFlight = null;
     }
+}
+export async function listLocalDockerContainers(options) {
+    const now = Date.now();
+    const forceRefresh = Boolean(options?.forceRefresh);
+    if (options?.lite) {
+        if (!forceRefresh && dockerListCache && now - dockerListCache.ts < 15000) {
+            return dockerListCache.data;
+        }
+        if (!forceRefresh && dockerLiteCache && now - dockerLiteCache.ts < 3000) {
+            return dockerLiteCache.data;
+        }
+        if (dockerLiteInFlight)
+            return dockerLiteInFlight;
+        dockerLiteInFlight = (async () => {
+            try {
+                const psRes = await execFileAsync('docker', ['ps', '-a', '--format', DOCKER_PS_FORMAT], { timeout: 6000 });
+                const containers = parseDockerPsLines(psRes.stdout || '');
+                const data = { available: true, containers, images: [] };
+                dockerLiteCache = { ts: Date.now(), data };
+                return data;
+            }
+            catch (err) {
+                return { available: false, containers: [], images: [], error: err.message };
+            }
+        })();
+        try {
+            return await dockerLiteInFlight;
+        }
+        finally {
+            dockerLiteInFlight = null;
+        }
+    }
+    if (!forceRefresh && dockerListCache) {
+        const age = now - dockerListCache.ts;
+        if (age < 10000) {
+            return dockerListCache.data;
+        }
+        // Stale-While-Revalidate: return cached snapshot instantly and refresh stats in background
+        if (age < 60000) {
+            void fetchFullLocalDocker().catch(() => { });
+            return dockerListCache.data;
+        }
+    }
+    return fetchFullLocalDocker();
 }
 export async function removeLocalDockerImages(imageIds, force = false) {
     const safeIds = Array.from(new Set((imageIds || [])
@@ -246,6 +289,9 @@ export async function runLocalDockerAction(containerId, action) {
                 ? ['rm', '-f', safeId]
                 : [action, safeId];
         const { stdout, stderr } = await execFileAsync('docker', args, { timeout: 15000 });
+        if (action !== 'logs') {
+            invalidateDockerCache();
+        }
         return {
             ok: true,
             output: (stdout || stderr || `docker ${action} ${safeId} succeeded`).trim(),

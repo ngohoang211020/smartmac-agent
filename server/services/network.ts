@@ -4,6 +4,7 @@ import { promisify } from 'util';
 import fs from 'fs';
 import os from 'os';
 import dns from 'dns';
+import { TtlCache } from '../perf.js';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -177,79 +178,83 @@ export async function getDnsServers(): Promise<string[]> {
   }
 }
 
+const networkOverviewCache = new TtlCache<NetworkOverview>(5000, 2);
+
 export async function getNetworkOverview(): Promise<NetworkOverview> {
-  const [ifaces, wifiConnections, gateway, connections, platformWifi, dnsServers, savedWifiNetworks] = await Promise.all([
-    si.networkInterfaces().catch(() => []),
-    si.wifiConnections().catch(() => []),
-    si.networkGatewayDefault().catch(() => ''),
-    si.networkConnections().catch(() => []),
-    getPlatformWifiSSID('en0'),
-    getDnsServers(),
-    getSavedWifiNetworks('en0'),
-  ]);
+  return networkOverviewCache.getOrLoad('overview', async () => {
+    const [ifaces, wifiConnections, gateway, connections, platformWifi, dnsServers, savedWifiNetworks] = await Promise.all([
+      si.networkInterfaces().catch(() => []),
+      si.wifiConnections().catch(() => []),
+      si.networkGatewayDefault().catch(() => ''),
+      si.networkConnections().catch(() => []),
+      getPlatformWifiSSID('en0'),
+      getDnsServers(),
+      getSavedWifiNetworks('en0'),
+    ]);
 
-  const ifaceList = Array.isArray(ifaces) ? ifaces : [ifaces];
-  const primaryWifi = wifiConnections[0];
+    const ifaceList = Array.isArray(ifaces) ? ifaces : [ifaces];
+    const primaryWifi = wifiConnections[0];
 
-  const activeConnections = connections
-    .filter((c) => c.state === 'ESTABLISHED' || c.state === 'LISTEN')
-    .slice(0, 40)
-    .map((c) => ({
-      protocol: c.protocol,
-      localAddress: c.localAddress,
-      localPort: String(c.localPort),
-      peerAddress: c.peerAddress,
-      peerPort: String(c.peerPort),
-      state: c.state,
-      pid: c.pid,
-      process: c.process || '',
-    }));
+    const activeConnections = connections
+      .filter((c) => c.state === 'ESTABLISHED' || c.state === 'LISTEN')
+      .slice(0, 40)
+      .map((c) => ({
+        protocol: c.protocol,
+        localAddress: c.localAddress,
+        localPort: String(c.localPort),
+        peerAddress: c.peerAddress,
+        peerPort: String(c.peerPort),
+        state: c.state,
+        pid: c.pid,
+        process: c.process || '',
+      }));
 
-  const rawPrimarySsid = primaryWifi?.ssid;
-  const resolvedSsid =
-    (!isRedactedSsid(platformWifi.ssid) ? platformWifi.ssid : null) ||
-    (!isRedactedSsid(rawPrimarySsid) ? rawPrimarySsid : null) ||
-    (platformWifi.enabled ? (savedWifiNetworks[0] ? `${savedWifiNetworks[0]} (Saved)` : 'Connected (SSID hidden by macOS)') : null);
+    const rawPrimarySsid = primaryWifi?.ssid;
+    const resolvedSsid =
+      (!isRedactedSsid(platformWifi.ssid) ? platformWifi.ssid : null) ||
+      (!isRedactedSsid(rawPrimarySsid) ? rawPrimarySsid : null) ||
+      (platformWifi.enabled ? (savedWifiNetworks[0] ? `${savedWifiNetworks[0]} (Saved)` : 'Connected (SSID hidden by macOS)') : null);
 
-  const redacted =
-    os.platform() === 'darwin' &&
-    platformWifi.enabled &&
-    isRedactedSsid(platformWifi.ssid) &&
-    isRedactedSsid(rawPrimarySsid);
+    const redacted =
+      os.platform() === 'darwin' &&
+      platformWifi.enabled &&
+      isRedactedSsid(platformWifi.ssid) &&
+      isRedactedSsid(rawPrimarySsid);
 
-  return {
-    wifi: {
-      enabled: platformWifi.enabled,
-      ssid: resolvedSsid,
-      bssid: !isRedactedSsid(primaryWifi?.bssid) ? primaryWifi?.bssid || null : null,
-      channel: primaryWifi?.channel || null,
-      frequency: primaryWifi?.frequency || null,
-      signalLevel: primaryWifi?.signalLevel || null,
-      quality: primaryWifi?.quality || null,
-      security: primaryWifi?.security ? String(primaryWifi.security) : 'WPA2/WPA3',
-      txRate: primaryWifi?.txRate || null,
-      interfaceName: primaryWifi?.iface || (os.platform() === 'win32' ? 'Wi-Fi' : 'en0'),
-      redacted,
-    },
-    savedWifiNetworks,
-    interfaces: ifaceList
-      .filter((i) => i.ip4 || i.ip6 || !i.internal)
-      .map((i) => ({
-        iface: i.iface,
-        ifaceName: i.ifaceName,
-        ip4: i.ip4,
-        ip6: i.ip6,
-        mac: i.mac,
-        internal: i.internal,
-        operstate: i.operstate,
-        type: i.type,
-        speed: i.speed,
-      })),
-    defaultGateway: gateway || null,
-    dnsServers,
-    publicIp: null,
-    activeConnections,
-  };
+    return {
+      wifi: {
+        enabled: platformWifi.enabled,
+        ssid: resolvedSsid,
+        bssid: !isRedactedSsid(primaryWifi?.bssid) ? primaryWifi?.bssid || null : null,
+        channel: primaryWifi?.channel || null,
+        frequency: primaryWifi?.frequency || null,
+        signalLevel: primaryWifi?.signalLevel || null,
+        quality: primaryWifi?.quality || null,
+        security: primaryWifi?.security ? String(primaryWifi.security) : 'WPA2/WPA3',
+        txRate: primaryWifi?.txRate || null,
+        interfaceName: primaryWifi?.iface || (os.platform() === 'win32' ? 'Wi-Fi' : 'en0'),
+        redacted,
+      },
+      savedWifiNetworks,
+      interfaces: ifaceList
+        .filter((i) => i.ip4 || i.ip6 || !i.internal)
+        .map((i) => ({
+          iface: i.iface,
+          ifaceName: i.ifaceName,
+          ip4: i.ip4,
+          ip6: i.ip6,
+          mac: i.mac,
+          internal: i.internal,
+          operstate: i.operstate,
+          type: i.type,
+          speed: i.speed,
+        })),
+      defaultGateway: gateway || null,
+      dnsServers,
+      publicIp: null,
+      activeConnections,
+    };
+  });
 }
 
 export async function scanWifiNetworks(): Promise<{

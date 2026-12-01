@@ -14,8 +14,11 @@ const DEFAULT_CONFIG = {
     relayUrl: DEFAULT_ALERT_RELAY_URL,
     recipientEmail: '',
     cooldownMinutes: 15,
+    alertOnCpu: true,
     cpuThreshold: 85,
+    alertOnRam: true,
     ramThreshold: 90,
+    alertOnDisk: true,
     diskThreshold: 90,
     alertOnDockerDown: true,
     watchedContainers: [],
@@ -24,10 +27,38 @@ const DEFAULT_CONFIG = {
 let alertHistory = [];
 const lastTriggeredByKey = new Map();
 let monitorTimer = null;
+function clampInt(val, fallback, min, max) {
+    const num = Number(val);
+    if (!Number.isFinite(num))
+        return fallback;
+    return Math.max(min, Math.min(max, Math.round(num)));
+}
+export function normalizeAlertConfig(partial = {}, base = DEFAULT_CONFIG) {
+    return {
+        enabled: Boolean(partial.enabled ?? base.enabled),
+        deliveryMode: partial.deliveryMode === 'relay' || partial.deliveryMode === 'gmail'
+            ? partial.deliveryMode
+            : base.deliveryMode,
+        relayUrl: String(partial.relayUrl ?? base.relayUrl ?? DEFAULT_ALERT_RELAY_URL).trim(),
+        recipientEmail: String(partial.recipientEmail ?? base.recipientEmail ?? '').trim(),
+        cooldownMinutes: clampInt(partial.cooldownMinutes ?? base.cooldownMinutes, base.cooldownMinutes, 1, 1440),
+        alertOnCpu: Boolean(partial.alertOnCpu ?? base.alertOnCpu),
+        cpuThreshold: clampInt(partial.cpuThreshold ?? base.cpuThreshold, base.cpuThreshold, 10, 100),
+        alertOnRam: Boolean(partial.alertOnRam ?? base.alertOnRam),
+        ramThreshold: clampInt(partial.ramThreshold ?? base.ramThreshold, base.ramThreshold, 10, 100),
+        alertOnDisk: Boolean(partial.alertOnDisk ?? base.alertOnDisk),
+        diskThreshold: clampInt(partial.diskThreshold ?? base.diskThreshold, base.diskThreshold, 10, 100),
+        alertOnDockerDown: Boolean(partial.alertOnDockerDown ?? base.alertOnDockerDown),
+        watchedContainers: Array.isArray(partial.watchedContainers)
+            ? partial.watchedContainers.map((s) => String(s).trim()).filter(Boolean)
+            : [...base.watchedContainers],
+        alertOnVmOffline: Boolean(partial.alertOnVmOffline ?? base.alertOnVmOffline),
+    };
+}
 export async function loadAlertConfig() {
     try {
         const raw = await fs.readFile(ALERTS_CONFIG_PATH, 'utf-8');
-        return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+        return normalizeAlertConfig(JSON.parse(raw), DEFAULT_CONFIG);
     }
     catch {
         return { ...DEFAULT_CONFIG };
@@ -35,21 +66,7 @@ export async function loadAlertConfig() {
 }
 export async function saveAlertConfig(partial) {
     const current = await loadAlertConfig();
-    const next = {
-        enabled: Boolean(partial.enabled ?? current.enabled),
-        deliveryMode: partial.deliveryMode === 'relay' || partial.deliveryMode === 'gmail' ? partial.deliveryMode : current.deliveryMode,
-        relayUrl: String(partial.relayUrl ?? current.relayUrl ?? DEFAULT_ALERT_RELAY_URL).trim(),
-        recipientEmail: String(partial.recipientEmail ?? current.recipientEmail).trim(),
-        cooldownMinutes: Math.max(1, Math.min(1440, Number(partial.cooldownMinutes ?? current.cooldownMinutes) || 15)),
-        cpuThreshold: Math.max(10, Math.min(100, Number(partial.cpuThreshold ?? current.cpuThreshold) || 85)),
-        ramThreshold: Math.max(10, Math.min(100, Number(partial.ramThreshold ?? current.ramThreshold) || 90)),
-        diskThreshold: Math.max(10, Math.min(100, Number(partial.diskThreshold ?? current.diskThreshold) || 90)),
-        alertOnDockerDown: Boolean(partial.alertOnDockerDown ?? current.alertOnDockerDown),
-        watchedContainers: Array.isArray(partial.watchedContainers)
-            ? partial.watchedContainers.map((s) => String(s).trim()).filter(Boolean)
-            : current.watchedContainers,
-        alertOnVmOffline: Boolean(partial.alertOnVmOffline ?? current.alertOnVmOffline),
-    };
+    const next = normalizeAlertConfig(partial, current);
     await fs.writeFile(ALERTS_CONFIG_PATH, JSON.stringify(next, null, 2), { encoding: 'utf-8', mode: 0o600 });
     recordAuditEvent('system', 'update_alert_rules', next.enabled ? 'enabled' : 'disabled', 'ok', next.recipientEmail);
     return next;
@@ -453,12 +470,19 @@ export async function sendTestAlertEmail(recipientOverride) {
     const snap = await getSystemSnapshot();
     const mainDisk = snap.disks[0];
     const checkedAtVi = formatVietnamTime();
+    const thresholdParts = [
+        cfg.alertOnCpu ? `CPU ≥ ${cfg.cpuThreshold}%` : '',
+        cfg.alertOnRam ? `RAM ≥ ${cfg.ramThreshold}%` : '',
+        cfg.alertOnDisk ? `Ổ đĩa ≥ ${cfg.diskThreshold}%` : '',
+    ].filter(Boolean);
+    const thresholdSummary = thresholdParts.length > 0 ? thresholdParts.join(' · ') : 'Đang tắt';
     const subject = `[SmartMac] Kiểm tra kênh cảnh báo — ${snap.hostname}`;
     const body = [
         `Kiểm tra kênh cảnh báo SmartMac`,
         `Máy chủ: ${snap.hostname}`,
-        `CPU: ${snap.cpu.currentLoad}% (Ngưỡng: ${cfg.cpuThreshold}%)`,
-        `RAM: ${snap.memory.usagePercent}% (Ngưỡng: ${cfg.ramThreshold}%)`,
+        `CPU hiện tại: ${snap.cpu.currentLoad}% (${cfg.alertOnCpu ? `Ngưỡng: ${cfg.cpuThreshold}%` : 'Đang tắt cảnh báo'})`,
+        `RAM hiện tại: ${snap.memory.usagePercent}% (${cfg.alertOnRam ? `Ngưỡng: ${cfg.ramThreshold}%` : 'Đang tắt cảnh báo'})`,
+        `Ổ đĩa hiện tại: ${mainDisk?.usePercent ?? 0}% (${cfg.alertOnDisk ? `Ngưỡng: ${cfg.diskThreshold}%` : 'Đang tắt cảnh báo'})`,
         `Theo dõi Docker: ${cfg.alertOnDockerDown ? 'Bật' : 'Tắt'}`,
         `Báo VM mất kết nối: ${cfg.alertOnVmOffline ? 'Bật' : 'Tắt'}`,
         `Thời điểm: ${checkedAtVi}`,
@@ -471,7 +495,7 @@ export async function sendTestAlertEmail(recipientOverride) {
         details: [
             { label: 'Máy chủ', value: snap.hostname },
             { label: 'Kênh gửi', value: cfg.deliveryMode === 'relay' ? 'SmartMac Relay' : 'Gmail cá nhân' },
-            { label: 'Ngưỡng cảnh báo', value: `CPU ≥ ${cfg.cpuThreshold}% · RAM ≥ ${cfg.ramThreshold}% · Ổ đĩa ≥ ${cfg.diskThreshold}%` },
+            { label: 'Ngưỡng cảnh báo', value: thresholdSummary },
             {
                 label: 'Theo dõi Docker',
                 value: cfg.alertOnDockerDown
@@ -517,14 +541,16 @@ export async function evaluateAlertRules(forceSend = false) {
         latestCpu = snap.cpu.currentLoad;
         latestRam = snap.memory.usagePercent;
         latestDisk = snap.disks[0]?.usePercent ?? 0;
-        if (snap.cpu.currentLoad >= cfg.cpuThreshold || snap.memory.usagePercent >= cfg.ramThreshold) {
+        const cpuTriggered = cfg.alertOnCpu && snap.cpu.currentLoad >= cfg.cpuThreshold;
+        const ramTriggered = cfg.alertOnRam && snap.memory.usagePercent >= cfg.ramThreshold;
+        if (cpuTriggered || ramTriggered) {
             const topProcs = await getTopProcesses(5).catch(() => ({ list: [] }));
             const procSummary = (topProcs.list || [])
                 .slice(0, 5)
                 .map((p) => `PID ${p.pid} | ${p.name} | CPU ${p.cpu}% | RAM ${p.mem}%`)
                 .join('\n');
             const topOne = topProcs.list?.[0];
-            if (snap.cpu.currentLoad >= cfg.cpuThreshold) {
+            if (cpuTriggered) {
                 findings.push({
                     key: 'cpu_high',
                     rule: `CPU quá tải (>= ${cfg.cpuThreshold}%)`,
@@ -545,7 +571,7 @@ export async function evaluateAlertRules(forceSend = false) {
                     quickTip: 'Mở SmartMac → Ứng dụng & Tiến trình để kiểm tra hoặc dừng tiến trình treo.',
                 });
             }
-            if (snap.memory.usagePercent >= cfg.ramThreshold) {
+            if (ramTriggered) {
                 findings.push({
                     key: 'ram_high',
                     rule: `RAM sắp đầy (>= ${cfg.ramThreshold}%)`,
@@ -568,7 +594,7 @@ export async function evaluateAlertRules(forceSend = false) {
             }
         }
         const mainDisk = snap.disks[0];
-        if (mainDisk && mainDisk.usePercent >= cfg.diskThreshold) {
+        if (cfg.alertOnDisk && mainDisk && mainDisk.usePercent >= cfg.diskThreshold) {
             findings.push({
                 key: 'disk_high',
                 rule: `Ổ đĩa sắp đầy (>= ${cfg.diskThreshold}%)`,

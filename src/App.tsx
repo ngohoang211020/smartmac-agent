@@ -1918,6 +1918,7 @@ export default function App() {
               {activeTab === 'alerts' && (
                 <AlertsPage
                   lang={lang}
+                  snapshot={snapshot}
                   onOpenGmailConnect={() => setActiveTab('social')}
                   onToast={showToast}
                 />

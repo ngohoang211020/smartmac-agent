@@ -27,6 +27,10 @@ html.app-dark .bg-slate-100,
 html.app-dark .bg-slate-100\/90 {
   background-color: #1f2937 !important;
 }
+html.app-dark .bg-slate-200,
+html.app-dark .bg-slate-200\/70 {
+  background-color: #1e293b !important;
+}
 html.app-dark .text-slate-900,
 html.app-dark .text-slate-800 {
   color: #f8fafc !important;
@@ -128,6 +132,17 @@ html.app-dark .border-rose-200 {
 html.app-dark .text-rose-700,
 html.app-dark .text-rose-600 {
   color: #fda4af !important;
+}
+
+html.app-dark .bg-sky-50,
+html.app-dark .bg-sky-100 {
+  background-color: rgba(14, 165, 233, 0.16) !important;
+}
+html.app-dark .border-sky-200 {
+  border-color: rgba(14, 165, 233, 0.35) !important;
+}
+html.app-dark .text-sky-700 {
+  color: #7dd3fc !important;
 }
 
 html.app-dark .hover\:bg-slate-50:hover,

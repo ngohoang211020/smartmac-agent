@@ -18,6 +18,7 @@ import {
   formatVietnamTime,
   diagnoseDockerRootCause,
   buildRichAlertHtml,
+  normalizeAlertConfig,
 } from '../dist-server/services/alerts.js';
 
 test('Security: allows localhost and 127.0.0.1 origins/hosts', () => {
@@ -221,4 +222,55 @@ test('Alerts: buildRichAlertHtml renders minimal Vietnamese layout, strips ANSI,
   assert.ok(htmlWithoutLogs.includes('KIỂM TRA'));
   assert.equal(htmlWithoutLogs.includes('Log cuối trước khi dừng'), false);
   assert.equal(htmlWithoutLogs.includes('<pre'), false);
+});
+
+test('Alerts: normalizeAlertConfig defaults legacy configs to true, preserves false, and clamps thresholds', () => {
+  // Legacy config missing alertOnCpu, alertOnRam, alertOnDisk
+  const legacy = normalizeAlertConfig({
+    enabled: true,
+    cooldownMinutes: 10,
+    cpuThreshold: 90,
+    ramThreshold: 90,
+    diskThreshold: 90,
+    alertOnDockerDown: true,
+    watchedContainers: [],
+    alertOnVmOffline: true,
+  });
+  assert.equal(legacy.enabled, true);
+  assert.equal(legacy.alertOnCpu, true);
+  assert.equal(legacy.alertOnRam, true);
+  assert.equal(legacy.alertOnDisk, true);
+  assert.equal(legacy.alertOnDockerDown, true);
+  assert.equal(legacy.alertOnVmOffline, true);
+
+  // Explicit false must be preserved even when base defaults are true
+  const disabled = normalizeAlertConfig(
+    {
+      alertOnCpu: false,
+      alertOnRam: false,
+      alertOnDisk: false,
+      alertOnDockerDown: false,
+      alertOnVmOffline: false,
+    },
+    legacy
+  );
+  assert.equal(disabled.alertOnCpu, false);
+  assert.equal(disabled.alertOnRam, false);
+  assert.equal(disabled.alertOnDisk, false);
+  assert.equal(disabled.alertOnDockerDown, false);
+  assert.equal(disabled.alertOnVmOffline, false);
+
+  // Out-of-range thresholds and cooldown must be clamped
+  const clamped = normalizeAlertConfig({
+    cpuThreshold: 3,
+    ramThreshold: 150,
+    diskThreshold: 5,
+    cooldownMinutes: 9999,
+    watchedContainers: ['  hrm_backend ', '', ' postgres '],
+  });
+  assert.equal(clamped.cpuThreshold, 10);
+  assert.equal(clamped.ramThreshold, 100);
+  assert.equal(clamped.diskThreshold, 10);
+  assert.equal(clamped.cooldownMinutes, 1440);
+  assert.deepEqual(clamped.watchedContainers, ['hrm_backend', 'postgres']);
 });
